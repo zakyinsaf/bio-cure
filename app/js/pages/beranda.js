@@ -5,7 +5,7 @@ import { el, toast, actionSheet } from '../ui.js';
 import { icon, art } from '../icons.js';
 import { assessBatch, median } from '../drying.js';
 import { fmtKg, fmtPct, fmtDuration, fmtDayClock, fmtAgo, fmtNum } from '../format.js';
-import { STATUS_META } from '../reasons.js';
+import { STATUS_META, tecReasonText } from '../reasons.js';
 import { stageOf, conditionText, tempLevel, rhLevel, thresholdsOf } from '../condition.js';
 
 export function renderHome(root) {
@@ -251,8 +251,8 @@ function conditionsRow() {
     const node = el('div', { class: 'cond' }, icon(iconName), el('p', { class: 'k' }, label), v, s);
     return { node, v, s };
   };
-  const t = box('Suhu', 'thermo'), rh = box('Kelembapan', 'drop'), fan = box('Kipas', 'fan');
-  const node = el('div', { class: 'cond-row' }, t.node, rh.node, fan.node);
+  const t = box('Suhu', 'thermo'), rh = box('Kelembapan', 'drop'), fan = box('Kipas', 'fan'), tec = box('Pemanas', 'flame');
+  const node = el('div', { class: 'cond-row' }, t.node, rh.node, fan.node, tec.node);
   return {
     node,
     update(device, th, last) {
@@ -269,6 +269,12 @@ function conditionsRow() {
       fan.s.textContent = manual ? 'manual' : 'otomatis';
       fan.node.dataset.tone = on ? 'good' : 'neutral';
       fan.node.classList.toggle('spin', Boolean(on));
+      const heat = last?.tec;
+      const tecManual = String(device?.shared?.tecMode ?? 'AUTO').toUpperCase() === 'MANUAL';
+      tec.v.textContent = heat == null ? '—' : heat ? `${fmtNum(last.tec_pwm ?? 0, 0)}%` : 'Mati';
+      tec.s.textContent = tecManual ? 'manual' : 'otomatis';
+      tec.node.dataset.tone = heat ? 'serious' : 'neutral';
+      tec.node.title = last?.tec_why ? tecReasonText(last.tec_why, { ...th, ...(device?.shared ?? {}) }) : '';
     },
   };
 }

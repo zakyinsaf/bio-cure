@@ -37,11 +37,16 @@ export function renderSettings(root) {
     el('p', { class: 'title' }, 'Kipas pembuang udara'),
     el('p', { class: 'meta' }, 'Biarkan "Otomatis": alat menyalakan kipas sendiri saat ruang terlalu lembap atau panas.'));
   let fanSeg = null;
+  const tecMode = el('div', { class: 'menu-block' },
+    el('p', { class: 'title' }, 'Pemanas (TEC)'),
+    el('p', { class: 'meta' }, 'Biarkan "Otomatis": pemanas menyala sendiri saat ruang terlalu dingin dan ada ikan yang dikeringkan.'));
+  let tecSeg = null;
   const calib = row({ iconName: 'scale', tone: 'info', title: 'Kalibrasi timbangan', sub: '', href: '#/kalibrasi' });
   // --- ikan ---
   const fish = row({ iconName: 'fish', title: 'Jenis ikan', sub: 'Daftar ikan & target keringnya', href: '#/jenis-ikan' });
   // --- lanjutan ---
   const limits = row({ iconName: 'thermo', tone: 'serious', title: 'Batas suhu & kelembapan', sub: 'Kapan kipas menyala otomatis', href: '#/pengaturan/batas' });
+  const heater = row({ iconName: 'flame', tone: 'serious', title: 'Pengaturan pemanas', sub: '', href: '#/pengaturan/pemanas' });
   const test = row({ iconName: 'drop', tone: 'neutral', title: 'Mode uji kipas', sub: '', href: '#/pengaturan/uji' });
   const info = row({ iconName: 'info', tone: 'neutral', title: 'Info alat', sub: 'Sinyal, versi, sinkronisasi', href: '#/pengaturan/info' });
   const restart = row({ iconName: 'restart', tone: 'neutral', title: 'Nyalakan ulang alat', sub: 'Bila alat terasa macet',
@@ -57,9 +62,9 @@ export function renderSettings(root) {
     onClick: async () => { if (await confirmDialog('Keluar dari aplikasi?', 'Keluar')) logout(); } });
 
   root.append(
-    el('p', { class: 'group-label' }, 'Alat'), el('section', { class: 'card menu' }, status.node, fanMode, calib.node),
+    el('p', { class: 'group-label' }, 'Alat'), el('section', { class: 'card menu' }, status.node, fanMode, tecMode, calib.node),
     el('p', { class: 'group-label' }, 'Ikan'), el('section', { class: 'card menu' }, fish.node),
-    el('p', { class: 'group-label' }, 'Lanjutan'), el('section', { class: 'card menu' }, limits.node, test.node, info.node, restart.node),
+    el('p', { class: 'group-label' }, 'Lanjutan'), el('section', { class: 'card menu' }, limits.node, heater.node, test.node, info.node, restart.node),
     el('p', { class: 'group-label' }, 'Tampilan & akun'), el('section', { class: 'card menu' }, theme, account.node));
 
   function update({ device, latest, batch }) {
@@ -80,6 +85,20 @@ export function renderSettings(root) {
     } else {
       for (const r of fanSeg.querySelectorAll('input')) r.checked = r.value === mode;
     }
+    const tmode = String(sh.tecMode).toUpperCase() === 'MANUAL' ? (sh.tecManualState ? 'on' : 'off') : 'auto';
+    if (!tecSeg) {
+      tecSeg = segmented('tec', [['auto', 'Otomatis'], ['on', 'Nyala'], ['off', 'Mati']], tmode, async (v) => {
+        try {
+          await saveSettings(v === 'auto' ? { tecMode: 'AUTO' } : { tecMode: 'MANUAL', tecManualState: v === 'on' });
+          toast(v === 'auto' ? 'Pemanas otomatis' : v === 'on' ? 'Pemanas dinyalakan' : 'Pemanas dimatikan');
+          await refreshMeta();
+        } catch (e) { toast('Gagal: ' + e.message); }
+      });
+      tecMode.append(tecSeg);
+    } else {
+      for (const r of tecSeg.querySelectorAll('input')) r.checked = r.value === tmode;
+    }
+    heater.sub.textContent = `Daya ${fmtNum(sh.tecPower, 0)}% · ${sh.tecNightOnly ? `hanya malam ${sh.tecNightStart}–${sh.tecNightEnd}` : 'siang & malam'}`;
     const cal = device?.client?.scaleCalibrated;
     calib.sub.textContent = batch ? 'Tidak bisa saat ikan sedang dikeringkan' : cal === true ? 'Sudah dikalibrasi ✓' : cal === false ? 'Belum dikalibrasi, lakukan sekali' : 'Supaya berat ikan terbaca benar';
     test.sub.textContent = String(sh.humiditySource).toUpperCase() === 'MANUAL' ? `AKTIF · kelembapan uji ${fmtNum(sh.manualHumidity, 0)}%` : 'Mati';
@@ -185,8 +204,79 @@ export function renderDeviceInfo(root) {
       el('dt', {}, 'Pengaturan'), el('dd', {}, synced ? 'Sudah diterima alat' : device.online ? 'Menunggu alat…' : 'Dikirim saat alat online'),
       el('dt', {}, 'Timbangan'), el('dd', {}, cl.scaleCalibrated === true ? 'Sudah dikalibrasi' : cl.scaleCalibrated === false ? 'Belum dikalibrasi' : '—'),
       el('dt', {}, 'Bacaan timbangan'), el('dd', {}, latest?.weight != null ? `${fmtNum(latest.weight, 3)} kg` : '—'),
+      el('dt', {}, 'Pemanas'), el('dd', {}, latest?.tecPWM != null ? (latest.tecPWM > 0 ? `Nyala ${latest.tecPWM}%` : 'Mati') : '—'),
       el('dt', {}, 'Versi program alat'), el('dd', {}, cl.firmwareVersion ?? '—'));
   }
   update(store);
   return onChange(update);
+}
+
+// ---------------------------------------------------------------------------------------------
+const hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+export function renderHeater(root) {
+  const sh = settingsOf(store.device);
+  const power = el('input', { id: 'tec-power', class: 'range', type: 'range', min: 0, max: 100, step: 5 });
+  power.value = sh.tecPower;
+  const powerVal = el('span', { class: 'badge', 'data-tone': 'serious' });
+  const on = el('input', { id: 'tec-on', type: 'number', step: '0.5', inputmode: 'decimal' });
+  const off = el('input', { id: 'tec-off', type: 'number', step: '0.5', inputmode: 'decimal' });
+  on.value = sh.tecTempOn; off.value = sh.tecTempOff;
+  const night = el('input', { id: 'tec-night', type: 'checkbox', class: 'check' });
+  night.checked = Boolean(sh.tecNightOnly);
+  const start = el('input', { id: 'tec-start', type: 'time' });
+  const end = el('input', { id: 'tec-end', type: 'time' });
+  start.value = sh.tecNightStart; end.value = sh.tecNightEnd;
+  const times = el('div', { class: 'grid2' },
+    el('div', {}, el('label', { for: 'tec-start' }, 'Mulai'), start),
+    el('div', {}, el('label', { for: 'tec-end' }, 'Selesai'), end));
+  const msg = el('p', { class: 'error', role: 'alert' });
+  const save = el('button', { class: 'btn primary block', type: 'button' }, icon('check'), 'Simpan');
+  const showPower = () => { powerVal.textContent = `${power.value}%`; };
+  const showTimes = () => { times.hidden = !night.checked; };
+
+  root.append(
+    el('p', { class: 'page-intro' }, 'Pemanas TEC memakai banyak listrik dari baterai. Pakai seperlunya: bawaannya hanya menyala malam hari, '
+      + 'saat ada ikan yang dikeringkan dan ruang terlalu dingin.'),
+    el('section', { class: 'card' },
+      el('div', { class: 'card-head' }, el('h2', {}, 'Daya pemanas'), powerVal), power,
+      el('p', { class: 'meta' }, 'Makin besar makin cepat panas, tapi baterai lebih cepat habis.')),
+    el('section', { class: 'card' },
+      el('h2', {}, 'Suhu ruang'),
+      el('div', { class: 'grid2' },
+        el('div', {}, el('label', { for: 'tec-on' }, 'Nyala bila suhu ≤ (°C)'), on),
+        el('div', {}, el('label', { for: 'tec-off' }, 'Mati bila suhu ≥ (°C)'), off))),
+    el('section', { class: 'card' },
+      el('label', { class: 'toggle-row', for: 'tec-night' }, el('span', {}, el('span', { class: 'title' }, 'Hanya malam hari'),
+        el('span', { class: 'meta' }, 'Siang hari ruang sudah dipanaskan matahari')), night),
+      times),
+    msg,
+    el('div', { class: 'action-bar' }, el('div', { class: 'inner' }, save)));
+  power.addEventListener('input', showPower);
+  night.addEventListener('change', showTimes);
+  showPower();
+  showTimes();
+
+  save.addEventListener('click', async () => {
+    const v = { tecPower: Number(power.value), tecTempOn: parseNum(on.value), tecTempOff: parseNum(off.value),
+      tecNightOnly: night.checked, tecNightStart: start.value, tecNightEnd: end.value };
+    const safe = Math.min(Number(sh.tempSafe ?? 65), 70);
+    const err = !(v.tecPower >= 0 && v.tecPower <= 100) ? 'Daya harus 0–100%.'
+      : !(Number.isFinite(v.tecTempOn) && Number.isFinite(v.tecTempOff)) ? 'Isi kedua suhu.'
+      : !(v.tecTempOn < v.tecTempOff) ? 'Suhu "nyala" harus lebih kecil dari suhu "mati".'
+      : !(v.tecTempOff <= safe) ? `Suhu "mati" maksimal ${fmtNum(safe, 0)} °C (batas aman).`
+      : !(hhmm(v.tecNightStart) && hhmm(v.tecNightEnd)) ? 'Isi jam mulai dan selesai.' : null;
+    msg.textContent = err ?? '';
+    if (err) return;
+    save.disabled = true;
+    try {
+      await saveSettings(v);
+      await refreshMeta();
+      toast('Tersimpan & dikirim ke alat');
+      location.hash = '#/pengaturan';
+    } catch (e) {
+      msg.textContent = 'Gagal menyimpan: ' + e.message;
+      save.disabled = false;
+    }
+  });
 }

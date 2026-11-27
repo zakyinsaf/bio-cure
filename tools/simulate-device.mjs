@@ -1,5 +1,5 @@
 // tools/simulate-device.mjs — ESP32 tiruan untuk ThingsBoard (HTTP Device API, Node 18+)
-// Meniru firmware/BIO-CURE: kipas exhaust otomatis, load cell (tare/kalibrasi lewat RPC), target kering.
+// Meniru firmware/BIO-CURE V2.1: kipas exhaust, pemanas TEC (PWM, mode malam), load cell (tare/kalibrasi lewat RPC), target kering.
 // Siang/malam dipercepat: 1 detik nyata = SPEED detik simulasi (bawaan 60 → 1 menit).
 //
 // PowerShell:
@@ -20,10 +20,12 @@ const DEV = `${BASE}/api/v1/${TOKEN}`;
 const cfg = {
   controlMode: 'AUTO', manualFanState: false, humiditySource: 'SENSOR', manualHumidity: 50,
   humidityOn: 65, humidityOff: 55, humidityMinTemp: 35, tempOn: 55, tempOff: 50, tempSafe: 65,
+  tecMode: 'AUTO', tecManualState: false, tecPower: 50, tecTempOn: 50, tecTempOff: 55,
+  tecNightOnly: true, tecNightStart: '18:00', tecNightEnd: '06:00',
   batchActive: false, batchId: 0, targetWeight: 0, configVersion: 0,
 };
 let simT = Date.now(), T = 30, fish = null, wasActive = false, fan = false, fanReason = 'idle';
-let hot = false, humid = false, targetReached = false, targetBatch = -1;
+let hot = false, humid = false, heat = false, tec = 0, tecReason = 'no_batch', targetReached = false, targetBatch = -1;
 const wHist = [];
 
 // ---------- fisika sederhana kotak pengering ----------
@@ -36,7 +38,7 @@ function weather(ms) {
 }
 function physics(dtS) {
   const { G, tAmb, rhAmb } = weather(simT), dtH = dtS / 3600;
-  const teq = tAmb + (0.029 * G) / (fan ? 1.65 : 1);
+  const teq = tAmb + (0.029 * G + 30 * (tec / 100)) / (fan ? 1.65 : 1);   // TEC 100% ≈ +30 °C
   T += (teq - T) * (1 - Math.exp(-dtH / 0.25));
   const e = (rhAmb / 100) * es(tAmb) + (fish ? 1.2 : 0) / (fan ? 4 : 1);
   const rh = Math.min(99, (100 * e) / es(T));
@@ -62,6 +64,22 @@ function control(t, rhSensor) {
   else if (humid) [fan, fanReason] = [true, 'rh_high'];
   else if (rh >= cfg.humidityOn && !warm) [fan, fanReason] = [false, 'rh_cold'];
   else [fan, fanReason] = [false, 'idle'];
+
+  // pemanas TEC: sama dengan runControl() di firmware V2.1
+  if (t <= cfg.tecTempOn) heat = true; else if (t >= cfg.tecTempOff) heat = false;
+  const mins = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; };
+  const wib = new Date(simT + 7 * 3.6e6);
+  const now = wib.getUTCHours() * 60 + wib.getUTCMinutes();
+  const a = mins(cfg.tecNightStart), b = mins(cfg.tecNightEnd);
+  const night = a > b ? now >= a || now < b : now >= a && now < b;
+  const set = (p, why) => { tec = p; tecReason = why; };
+  if (t >= cfg.tempSafe) set(0, 'safety');
+  else if (cfg.tecMode === 'MANUAL') set(cfg.tecManualState ? cfg.tecPower : 0, cfg.tecManualState ? 'manual_on' : 'manual_off');
+  else if (!cfg.batchActive) set(0, 'no_batch');
+  else if (cfg.tecNightOnly && !night) set(0, 'day');
+  else if (hot) set(0, 'fan_hot');
+  else if (heat) set(cfg.tecPower, 'temp_low');
+  else set(0, 'temp_ok');
   return rh;
 }
 
@@ -77,12 +95,15 @@ async function loadShared() {
   if (!res.ok) throw new Error(`atribut → HTTP ${res.status}`);
   const { shared = {} } = await res.json();
   const before = cfg.configVersion;
-  for (const k of Object.keys(cfg)) if (shared[k] !== undefined) cfg[k] = typeof cfg[k] === 'string' ? String(shared[k]).toUpperCase() : shared[k];
+  for (const k of Object.keys(cfg)) {
+    if (shared[k] === undefined) continue;
+    cfg[k] = typeof cfg[k] === 'string' && !k.startsWith('tecNight') ? String(shared[k]).toUpperCase() : shared[k];
+  }
   if (cfg.configVersion !== before) await sendClientAttributes();
 }
 
 async function sendClientAttributes() {
-  await post('/attributes', { firmwareVersion: 'sim-2.0', deviceModel: 'Simulator', scaleCalibrated: true, appliedConfigVersion: cfg.configVersion });
+  await post('/attributes', { firmwareVersion: 'sim-2.1', deviceModel: 'Simulator', scaleCalibrated: true, appliedConfigVersion: cfg.configVersion });
 }
 
 // RPC dari aplikasi (tare, calibrate, reboot) — long polling
@@ -138,7 +159,8 @@ async function tick() {
   }
 
   const t = { temperature: +T.toFixed(1), humidity: +rh.toFixed(1), activeHumidity: +activeRh.toFixed(1), weight: Math.max(0, w),
-    fan: fan ? 1 : 0, fanState: fan, fanReason, wifiRSSI: -60 - Math.round(Math.random() * 6) };
+    fan: fan ? 1 : 0, fanState: fan, fanReason, tec: tec > 0 ? 1 : 0, tecState: tec > 0, tecPWM: tec, tecReason, tecMode: cfg.tecMode,
+    wifiRSSI: -60 - Math.round(Math.random() * 6) };
   if (cfg.batchActive) t.targetReached = targetReached;
   try {
     if (tickNo++ % 3 === 0) await loadShared();

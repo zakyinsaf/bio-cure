@@ -16,7 +16,7 @@ const listeners = new Set();
 export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const emit = () => listeners.forEach((fn) => fn(store));
 
-export const LIVE_KEYS = ['temperature', 'humidity', 'weight', 'fan', 'fanState', 'fanReason', 'wifiRSSI', 'targetReached'];
+export const LIVE_KEYS = ['temperature', 'humidity', 'weight', 'fan', 'fanState', 'fanReason', 'tec', 'tecState', 'tecPWM', 'tecReason', 'wifiRSSI', 'targetReached'];
 const LIVE_MS = 6 * 3600e3;
 const FRESH_MS = 60e3;                 // nilai yang lebih tua dari 60 dtk tidak digabung ke baris terbaru
 let timers = [];
@@ -31,6 +31,8 @@ function toRow(ts, v) {
     t: num(v.temperature), rh: num(v.humidity), w: num(v.weight),
     fan: v.fan != null ? bool(v.fan) : bool(v.fanState), fan_ratio: num(v.fan ?? (v.fanState == null ? null : bool(v.fanState) ? 1 : 0)),
     fan_why: v.fanReason ?? null, rssi: num(v.wifiRSSI), batch_id: null,
+    tec: v.tec != null ? bool(v.tec) : v.tecState != null ? bool(v.tecState) : null, tec_ratio: num(v.tec),
+    tec_pwm: num(v.tecPWM), tec_why: v.tecReason ?? null,
   };
 }
 
@@ -49,7 +51,7 @@ function setError(e) {
 // ---------- riwayat 6 jam (rata-rata per menit) ----------
 async function loadHistory() {
   const end = Date.now();
-  const h = await tb.history(['temperature', 'humidity', 'weight', 'fan'], end - LIVE_MS, end, { interval: 60e3, agg: 'AVG', limit: 1000 });
+  const h = await tb.history(['temperature', 'humidity', 'weight', 'fan', 'tec'], end - LIVE_MS, end, { interval: 60e3, agg: 'AVG', limit: 1000 });
   const byTs = new Map();
   for (const [k, arr] of Object.entries(h ?? {})) {
     for (const p of arr ?? []) {

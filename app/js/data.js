@@ -18,6 +18,8 @@ export const DEFAULT_PRODUCTS = [
 export const DEFAULT_SETTINGS = {
   controlMode: 'AUTO', manualFanState: false, humiditySource: 'SENSOR', manualHumidity: 50,
   humidityOn: 65, humidityOff: 55, humidityMinTemp: 35, tempOn: 55, tempOff: 50, tempSafe: 65,
+  tecMode: 'AUTO', tecManualState: false, tecPower: 50, tecTempOn: 50, tecTempOff: 55,
+  tecNightOnly: true, tecNightStart: '18:00', tecNightEnd: '06:00',
 };
 
 export class DataError extends Error {

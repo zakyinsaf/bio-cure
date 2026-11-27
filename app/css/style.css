@@ -566,3 +566,16 @@ body[data-focus="true"] #toast { bottom: calc(100px + env(safe-area-inset-bottom
 dialog.sheet[open] { gap: 12px; }
 .sheet-title { font-weight: 800; text-align: center; }
 .sheet-actions { display: grid; gap: 8px; }
+
+/* kondisi ruang: 4 kotak (suhu, kelembapan, kipas, pemanas) */
+.cond-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cond { padding: 12px 4px; }
+.cond .v { font-size: 18px; }
+.cond .k { font-size: 11px; }
+
+/* slider & sakelar */
+.range { width: 100%; min-height: 32px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; color: var(--ink); }
+.toggle-row > span { display: grid; gap: 2px; }
+.toggle-row .title { font-weight: 700; font-size: 15px; }
+input.check { width: 26px; height: 26px; min-height: 0; padding: 0; accent-color: var(--accent); flex: none; }

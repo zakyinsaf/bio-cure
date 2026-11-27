@@ -38,8 +38,8 @@ export function confirmDialog(message, okText = 'Ya') {
 export function downloadCsv(filename, rows) {
   const wib = (ts) => new Date(Date.parse(ts) + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
   const fix = (v, d) => (v == null || !Number.isFinite(+v) ? '' : String(+(+v).toFixed(d)));
-  const lines = rows.map((r) => [wib(r.ts), fix(r.t, 1), fix(r.rh, 1), fix(r.w, 3), fix(r.fan_ratio, 2)].join(','));
-  const csv = ['waktu_wib,suhu_c,rh_persen,berat_kg,kipas_ratio', ...lines].join('\n');
+  const lines = rows.map((r) => [wib(r.ts), fix(r.t, 1), fix(r.rh, 1), fix(r.w, 3), fix(r.fan_ratio, 2), fix(r.tec_ratio, 2)].join(','));
+  const csv = ['waktu_wib,suhu_c,rh_persen,berat_kg,kipas_ratio,pemanas_ratio', ...lines].join('\n');
   const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: filename });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

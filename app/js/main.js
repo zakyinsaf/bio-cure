@@ -14,7 +14,7 @@ import { renderQueue, renderPlan } from './pages/antrean.js';
 import { renderProducts } from './pages/jenis-ikan.js';
 import { renderHistory } from './pages/riwayat.js';
 import { renderBatchDetail } from './pages/riwayat-detail.js';
-import { renderSettings, renderThresholds, renderTestMode, renderDeviceInfo } from './pages/pengaturan.js';
+import { renderSettings, renderThresholds, renderTestMode, renderDeviceInfo, renderHeater } from './pages/pengaturan.js';
 import { renderNotifications } from './pages/notifikasi.js';
 import { greeting } from './format.js';
 
@@ -48,6 +48,7 @@ if (!configured) {
   route('/pengaturan', 'Pengaturan', renderSettings);
   route('/pengaturan/batas', 'Batas suhu & kelembapan', renderThresholds, sub('/pengaturan', '/pengaturan', { focus: true }));
   route('/pengaturan/uji', 'Mode uji kipas', renderTestMode, sub('/pengaturan', '/pengaturan', { focus: true }));
+  route('/pengaturan/pemanas', 'Pengaturan pemanas', renderHeater, sub('/pengaturan', '/pengaturan', { focus: true }));
   route('/pengaturan/info', 'Info alat', renderDeviceInfo, sub('/pengaturan', '/pengaturan'));
   route('/kalibrasi', 'Kalibrasi timbangan', renderCalibration, wizard('/pengaturan', '/pengaturan'));
   route('/jenis-ikan', 'Jenis ikan', renderProducts, sub('/pengaturan', '/pengaturan', { focus: true }));

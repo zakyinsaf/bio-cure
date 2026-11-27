@@ -42,3 +42,20 @@ export const BATCH_STATUS = {
   done: { label: 'Selesai', icon: 'checkCircle', tone: 'good' },
   cancelled: { label: 'Dibatalkan', icon: 'stop', tone: 'neutral' },
 };
+
+// kode alasan pemanas TEC (telemetri tecReason dari firmware V2.1) → teks
+export function tecReasonText(code, s = {}) {
+  const text = {
+    temp_low: `Memanaskan sampai ${n(s.tecTempOff)} °C`,
+    temp_ok: `Ruang cukup hangat (menyala bila ≤ ${n(s.tecTempOn)} °C)`,
+    no_batch: 'Tidak ada ikan yang dikeringkan',
+    day: `Hanya menyala malam (${s.tecNightStart ?? '18:00'}–${s.tecNightEnd ?? '06:00'})`,
+    no_clock: 'Menunggu jam alat tersinkron',
+    fan_hot: 'Ditahan: kipas sedang membuang panas',
+    safety: `Pengaman: suhu ≥ ${n(s.tempSafe)} °C`,
+    sensor_error: 'Sensor suhu error, pemanas dimatikan',
+    manual_on: 'Manual: nyala',
+    manual_off: 'Manual: mati',
+  };
+  return text[code] ?? (code ? code : 'Alasan belum dikirim alat');
+}

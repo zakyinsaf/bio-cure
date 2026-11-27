@@ -33,7 +33,7 @@ export async function renderBatchDetail(root, { id }) {
   const bucket = bucketMinutes(hours);
   let rows = [];
   try {
-    const h = await tb.history(['temperature', 'humidity', 'weight', 'fan'], start, end, { interval: bucket * 60e3, agg: 'AVG', limit: 10000 });
+    const h = await tb.history(['temperature', 'humidity', 'weight', 'fan', 'tec'], start, end, { interval: bucket * 60e3, agg: 'AVG', limit: 10000 });
     const byTs = new Map();
     for (const [k, arr] of Object.entries(h ?? {})) {
       for (const p of arr ?? []) {
@@ -44,7 +44,7 @@ export async function renderBatchDetail(root, { id }) {
       }
     }
     rows = [...byTs.entries()].sort((x, y) => x[0] - y[0]).map(([ts, v]) => ({
-      ts: new Date(ts).toISOString(), t: v.temperature ?? null, rh: v.humidity ?? null, w: v.weight ?? null, fan_ratio: v.fan ?? null,
+      ts: new Date(ts).toISOString(), t: v.temperature ?? null, rh: v.humidity ?? null, w: v.weight ?? null, fan_ratio: v.fan ?? null, tec_ratio: v.tec ?? null,
     }));
   } catch (e) {
     toast('Gagal memuat data: ' + e.message);
@@ -139,8 +139,8 @@ export async function renderBatchDetail(root, { id }) {
 function buildTable(rows) {
   const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
   return el('table', {},
-    el('thead', {}, el('tr', {}, ['Waktu (WIB)', 'Berat kg', 'Suhu °C', 'RH %', 'Kipas'].map((h) => el('th', { scope: 'col' }, h)))),
+    el('thead', {}, el('tr', {}, ['Waktu (WIB)', 'Berat kg', 'Suhu °C', 'RH %', 'Kipas', 'Pemanas'].map((h) => el('th', { scope: 'col' }, h)))),
     el('tbody', {}, rows.map((r) => el('tr', {},
       el('td', {}, fmtDayClock(Date.parse(r.ts))),
-      el('td', {}, fmtNum(r.w, 3)), el('td', {}, fmtNum(r.t)), el('td', {}, fmtNum(r.rh, 0)), el('td', {}, pct(r.fan_ratio))))));
+      el('td', {}, fmtNum(r.w, 3)), el('td', {}, fmtNum(r.t)), el('td', {}, fmtNum(r.rh, 0)), el('td', {}, pct(r.fan_ratio)), el('td', {}, pct(r.tec_ratio))))));
 }

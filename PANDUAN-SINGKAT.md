@@ -8,7 +8,7 @@ Rancangan awal (Supabase) ada di [README.md](README.md). Filenya disimpan di `ar
 | Folder | Isi |
 |---|---|
 | `app/` | Aplikasi web (PWA): Beranda, Riwayat, Pengaturan + panduan Mulai pengeringan & Kalibrasi timbangan |
-| `firmware/BIO-CURE/` | Kode ESP32: DHT22 + relay kipas + load cell HX711 + OLED → ThingsBoard MQTT |
+| `firmware/BIO-CURE/` | Kode ESP32 V2.1: DHT22 + relay kipas + pemanas TEC (PWM) + load cell HX711 + OLED → ThingsBoard MQTT |
 | `tools/` | `serve.mjs` (server lokal), `simulate-device.mjs` (ESP32 tiruan), `make-icons.mjs` |
 | `arsip/versi-supabase/` | Versi lama berbasis Supabase (referensi laporan) |
 
@@ -17,16 +17,18 @@ Rancangan awal (Supabase) ada di [README.md](README.md). Filenya disimpan di `ar
 ```
 ESP32 ──MQTT──▶ ThingsBoard Cloud ◀──HTTPS (REST)── Aplikasi web di HP
   ▲  telemetri tiap 10 dtk           │  login akun ThingsBoard
-  └── atribut shared & RPC ◀─────────┘  (pengaturan kipas, tare, kalibrasi)
+  └── atribut shared & RPC ◀─────────┘  (pengaturan kipas & pemanas, tare, kalibrasi)
 ```
 
 | Data | Disimpan sebagai | Diisi oleh |
 |---|---|---|
-| `temperature`, `humidity`, `weight`, `fan`, `fanState`, `fanReason`, `wifiRSSI`, `targetReached` | Telemetri | ESP32 |
-| `controlMode`, `manualFanState`, `humidityOn/Off`, `humidityMinTemp`, `tempOn/Off`, `tempSafe`, `humiditySource`, `manualHumidity`, `configVersion` | Atribut **shared** | Aplikasi (halaman Perangkat) |
-| `batchActive`, `batchId`, `targetWeight` | Atribut **shared** | Aplikasi (saat batch mulai/selesai) |
-| `firmwareVersion`, `scaleCalibrated`, `appliedConfigVersion` | Atribut **client** | ESP32 |
-| `bcBatches` (antrean & riwayat batch), `bcProducts` (jenis ikan) | Atribut **server** (JSON) | Aplikasi |
+| `temperature`, `humidity`, `activeHumidity`, `weight` (kg), `rawWeight`, `fan`, `fanState`, `fanReason`, `wifiRSSI`, `targetReached` | Telemetri | ESP32 |
+| `tec` (0/1), `tecState`, `tecPWM` (%), `tecReason`, `tecMode`, `tecOverTemperature` | Telemetri | ESP32 |
+| `controlMode`, `manualFanState`, `humidityOn/Off`, `humidityMinTemp`, `tempOn/Off`, `tempSafe`, `humiditySource`, `manualHumidity` | Atribut **shared** | Aplikasi (Pengaturan) |
+| `tecMode`, `tecManualState`, `tecPower`, `tecTempOn/Off`, `tecNightOnly`, `tecNightStart/End`, `configVersion` | Atribut **shared** | Aplikasi (Pengaturan) |
+| `batchActive`, `batchId`, `targetWeight` | Atribut **shared** | Aplikasi (saat pengeringan mulai/selesai) |
+| `firmwareVersion`, `scaleCalibrated`, `appliedConfigVersion`, `loadCellCalibration`, pin | Atribut **client** | ESP32 |
+| `bcBatches` (antrean & riwayat), `bcProducts` (jenis ikan) | Atribut **server** (JSON) | Aplikasi |
 | Tare, kalibrasi, restart | **RPC** dua arah | Aplikasi → ESP32 |
 | Notifikasi | **Alarm** ThingsBoard | Aturan alarm (langkah 3) |
 
@@ -39,40 +41,67 @@ Hanya satu pengeringan yang bisa berjalan karena alatnya satu. Ikan lain bisa di
   - lingkaran progres menuju kering;
   - status ikan dalam satu kalimat;
   - perkiraan waktu kering;
-  - 3 kotak kondisi ruang (suhu, kelembapan, kipas).
+  - 4 kotak kondisi ruang: suhu, kelembapan, kipas, pemanas (daya % saat menyala).
 - **Persiapan pertama:** daftar 3 langkah muncul sampai semuanya selesai: sambungkan alat → kalibrasi timbangan → keringkan ikan pertama.
 - **Mulai pengeringan** dipandu satu langkah per layar: pilih ikan → kosongkan rak (nol-kan timbangan) → masukkan ikan → mulai.
 - **Kalibrasi timbangan** juga dipandu: kosongkan rak → letakkan beban acuan → cek hasil.
-- **Pengaturan** berupa menu. Yang sering dipakai (status alat, mode kipas, kalibrasi) ada di atas; yang teknis (batas suhu & kelembapan, mode uji, info alat, nyalakan ulang) ada di bagian **Lanjutan**.
+- **Pengaturan** berupa menu:
+  - di atas: status alat, mode kipas, mode pemanas (Otomatis/Nyala/Mati), kalibrasi;
+  - di **Lanjutan** (teknis): batas suhu & kelembapan, pengaturan pemanas, mode uji, info alat, nyalakan ulang.
 - **Tema** bawaan mengikuti pengaturan HP (terang/gelap). Bisa diganti di Pengaturan.
 
-## 1. Firmware ESP32
+## 1. Firmware ESP32 (V2.1)
 
 1. Salin `firmware/BIO-CURE/secrets.example.h` menjadi `firmware/BIO-CURE/secrets.h`, lalu isi:
    - `WIFI_SSID` dan `WIFI_PASSWORD`
    - `TB_TOKEN`: access token perangkat (ThingsBoard → Entities → Devices → BIO-CURE-ESP32 → *Copy access token*)
 
    `secrets.h` sudah masuk `.gitignore`, jadi tidak ikut terbagikan.
-2. Arduino IDE → board **ESP32 Dev Module**. Pasang library: PubSubClient, ArduinoJson (v7), DHT sensor library + Adafruit Unified Sensor, **HX711 Arduino Library (Bogdan Necula)**, Adafruit SSD1306 + Adafruit GFX.
-3. Cek pin di bagian `2. PIN ESP32`:
+2. Arduino IDE → board **ESP32 Dev Module**, paket board **esp32 by Espressif versi 3.x** (kode memakai `ledcAttach`/`ledcWrite` versi 3).
+   Pasang library: PubSubClient, ArduinoJson (v7), DHT sensor library + Adafruit Unified Sensor, **HX711 Arduino Library (Bogdan Necula)**, Adafruit SSD1306 + Adafruit GFX.
+3. Pin sama dengan kode V2.0 kelompok (bagian `3. PIN CONFIGURATION`):
 
    | Komponen | Pin |
    |---|---|
    | DHT22 | GPIO 18 |
-   | Relay kipas (aktif-LOW) | GPIO 23 |
    | OLED SDA / SCL | GPIO 21 / 22 |
-   | **HX711 DT / SCK** | **GPIO 16 / 17** (ubah `HX_DT`/`HX_SCK` bila kabel Anda di pin lain) |
+   | HX711 DT / SCK | GPIO 32 / 33 |
+   | Relay kipas (**aktif-HIGH**) | GPIO 23 |
+   | MOSFET PWM pemanas TEC (TEC1-12706) | GPIO 26 (PWM 1 kHz) |
 
-4. Upload, lalu buka Serial Monitor (115200). Pesan `MQTT connected!` berarti ESP32 sudah tersambung ke ThingsBoard.
+   Relay aktif-LOW? Ubah `RELAY_ACTIVE_HIGH` menjadi `false`.
+4. Upload, lalu buka Serial Monitor (115200). Pesan `MQTT CONNECTED` berarti ESP32 sudah tersambung ke ThingsBoard.
 
-### Kalibrasi load cell (sekali, diulang bila load cell dipindah)
+### Kalibrasi load cell
 
-Di aplikasi → **Pengaturan → Kalibrasi timbangan** (atau tombol di daftar "Persiapan pertama" di Beranda). Aplikasi memandu 3 langkah:
+Faktor kalibrasi kelompok (**204,45 per gram**) sudah dipakai sebagai nilai awal, jadi berat langsung terbaca dalam kg.
+Kalibrasi ulang bila bacaan meleset atau load cell dipindah. Caranya lewat aplikasi → **Pengaturan → Kalibrasi timbangan**, yang memandu 3 langkah:
 1. Kosongkan rak bawah, tekan **Nol-kan timbangan**.
 2. Letakkan beban yang beratnya pasti (mis. 1.000 g), isi beratnya dalam gram, tekan **Kalibrasi**.
 3. Cek hasil: bacaan harus mendekati berat acuan. Angkat beban, bacaan kembali ±0,000 kg.
 
-Faktor kalibrasi tersimpan di memori ESP32 (NVS), jadi tidak hilang saat restart. Sebelum dikalibrasi, ESP32 tidak mengirim berat, dan Beranda menampilkan "Menunggu data berat ikan".
+Faktor kalibrasi dan titik nol (tare) tersimpan di memori ESP32 (NVS). Keduanya tidak hilang saat ESP restart, termasuk di tengah pengeringan.
+Tare otomatis hanya terjadi sekali, saat pertama kali menyala dengan kode ini (rak harus kosong). Setelah itu tare hanya dari aplikasi.
+
+### Pemanas TEC
+
+Diatur di **Pengaturan → Pemanas (TEC)** dan **Pengaturan → Lanjutan → Pengaturan pemanas**.
+
+| Mode | Perilaku |
+|---|---|
+| **Otomatis** (bawaan) | Menyala hanya bila: ada pengeringan berjalan · jam malam (bawaan 18.00–06.00, bila "Hanya malam hari" aktif) · suhu ≤ `tecTempOn` (bawaan 50 °C). Mati lagi setelah suhu ≥ `tecTempOff` (bawaan 55 °C). Daya sesuai `tecPower` (bawaan 50%). |
+| **Nyala** / **Mati** | Manual, untuk menguji pemanas. |
+
+Di semua mode, pemanas **dipaksa mati** saat:
+- suhu ≥ batas aman (`tempSafe`, bawaan 65 °C) atau ≥ 70 °C (batas mutlak di kode);
+- sensor DHT22 error.
+
+Pada mode Otomatis, pemanas juga mati selama kipas membuang panas.
+Kotak **Pemanas** di Beranda menampilkan daya saat menyala.
+
+Jam malam memakai jam internet (WIB). Selama jam belum tersinkron (`tecReason = no_clock`), pemanas otomatis tidak menyala.
+
+> TEC1-12706 menarik arus besar (hingga ±6 A pada 12 V). Pastikan modul MOSFET bisa menyala penuh dari sinyal 3,3 V ESP32 (jenis *logic-level*). MOSFET yang panas berarti belum menyala penuh.
 
 ## 2. Aplikasi web
 
@@ -108,20 +137,23 @@ Matikan ESP32 asli dulu, karena keduanya memakai perangkat yang sama. Lalu di Po
 $env:TB_TOKEN="<access token perangkat>"; node tools/simulate-device.mjs
 ```
 
-Simulator mengirim data tiap 5 detik (1 detik = 1 menit simulasi). Ia juga menjawab perintah nol-kan timbangan dan kalibrasi dari aplikasi. Setelah timbangan di-nol-kan, simulator "memasukkan" 3 kg ikan.
+Simulator mengirim data tiap 5 detik (1 detik = 1 menit simulasi), termasuk kipas dan pemanas TEC dengan jam malam.
+Ia juga menjawab perintah nol-kan timbangan dan kalibrasi dari aplikasi. Setelah timbangan di-nol-kan, simulator "memasukkan" 3 kg ikan.
 
-## Perubahan dibanding kode ESP32 lama
+## Perubahan dibanding kode V2.0 kelompok (`BIO-CURE-2.ino`)
 
-- **Load cell HX711**: berat ikan (`weight`, kg), tare dan kalibrasi dari aplikasi lewat RPC.
-- **Kipas tetap diatur saat WiFi/MQTT putus.** Dulu kipas dipaksa mati dan loop berhenti menunggu sambungan.
-- **Sambung ulang WiFi/MQTT tanpa memblokir** pembacaan sensor dan OLED.
-- **Pengaturan terakhir disimpan di NVS**, jadi tetap dipakai setelah restart tanpa internet.
-- **Kipas juga membuang panas** (suhu ≥ `tempOn`), dan ada **batas aman** `tempSafe` yang menyalakan kipas walau mode manual (sesuai README bagian 5).
-- **Buang lembap hanya bila ruang cukup hangat** (`humidityMinTemp`), supaya kipas tidak menyala semalaman menarik udara malam yang sama lembapnya.
-- **Sensor DHT22 error → kipas dinyalakan** (mode aman). Dulu kipas dimatikan.
-- **Validasi ambang berpasangan.** Dulu menurunkan `humidityOn` dan `humidityOff` sekaligus bisa ditolak sebagian.
+Pin, relay aktif-HIGH, PWM TEC, dan faktor kalibrasi tetap sama. Yang diubah:
+
+- **Berat dikirim dalam kg** (`weight`), sesuai aplikasi. Nilai mentah tetap dikirim sebagai `rawWeight`.
+- **Tare tidak lagi setiap ESP menyala.** Dulu, bila ESP restart di tengah pengeringan, berat ikan di rak dianggap nol. Kini titik nol disimpan di NVS.
+- **Tare & kalibrasi dari aplikasi** lewat RPC (`tare`, `calibrate`, `reboot`, `getStatus`). Tare ditolak saat pengeringan berjalan.
+- **`tecNightOnly` diperbaiki:** kini berarti pemanas *hanya boleh* menyala pada jam malam dan tetap mengikuti suhu. Dulu pemanas malah dipaksa nyala di malam hari walau ruang sudah hangat.
+- **Pemanas otomatis hanya saat ada pengeringan berjalan**, dan mati selama kipas membuang panas (supaya tidak saling melawan).
+- **Target kering dideteksi alat** (`targetReached`, median 5 berat terakhir ≤ `targetWeight`) dan memicu notifikasi.
+- **Kipas & pemanas tetap diatur saat WiFi/MQTT putus**; sambung ulang tidak memblokir sensor dan OLED.
+- **Pengaturan terakhir disimpan di NVS**, jadi tetap dipakai setelah restart tanpa internet. Ambang yang tidak masuk akal ditolak per kelompok (kipas / pemanas).
 - **Data saat offline disimpan sementara** (maks. 1 jam di RAM), lalu dikirim ulang dengan waktu aslinya.
-- **Telemetri tiap 10 detik** (dulu 3 detik) untuk menghemat kuota ThingsBoard; berat stabil terdeteksi dalam ±40 detik.
+- **Sensor DHT22 error → kipas nyala, pemanas mati** (mode aman).
 - **WiFi password dan token dipindah** ke `secrets.h`.
 
 ## Keamanan
@@ -135,8 +167,13 @@ Simulator mengirim data tiap 5 detik (1 detik = 1 menit simulasi). Ia juga menja
   - login (password salah/benar), pembaruan token otomatis;
   - rencana & antrean, panduan mulai pengeringan (pilih ikan → nol-kan timbangan lewat RPC → timbang → mulai), akhiri pengeringan, panduan kalibrasi;
   - jenis ikan, mode kipas & ambang ("Tersinkron"), mode uji;
+  - mode pemanas, pengaturan pemanas (daya, suhu nyala/mati, jam malam, penolakan nilai salah), kotak Pemanas di Beranda;
   - riwayat, detail & CSV, notifikasi/alarm;
   - keadaan offline dan load cell belum dikalibrasi.
 - Modul `tb.js` diuji membaca ThingsBoard asli (hanya baca): perangkat, atribut, telemetri, riwayat, alarm.
-- Simulator diuji terhadap server ThingsBoard tiruan lokal.
-- **Belum diuji:** firmware belum di-compile atau di-upload ke ESP32 (Arduino IDE tidak tersedia di komputer pengembangan); menulis ke ThingsBoard asli (simpan pengaturan, batch, RPC) belum dicoba; aturan alarm belum dibuat.
+- Simulator (termasuk pemanas TEC) diuji terhadap server ThingsBoard tiruan lokal.
+- **Belum diuji:**
+  - firmware V2.1 belum di-compile atau di-upload ke ESP32 (Arduino IDE tidak tersedia di komputer pengembangan);
+  - pemanas TEC dan relay belum dicoba di alat;
+  - menulis ke ThingsBoard asli (simpan pengaturan, batch, RPC) belum dicoba;
+  - aturan alarm belum dibuat.
