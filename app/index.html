@@ -1,0 +1,47 @@
+<!-- app/index.html -->
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1120">
+  <title>BIO-CURE</title>
+  <script>
+    // terapkan tema sebelum halaman digambar, supaya tidak berkedip (bawaan: ikuti pengaturan HP)
+    (function () {
+      var m = 'auto';
+      try { m = localStorage.getItem('biocure-theme') || 'auto'; } catch (e) {}
+      if (m === 'auto') m = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', m);
+    })();
+  </script>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <!-- library dari CDN, versi dikunci supaya tidak berubah tiba-tiba -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <button id="back" class="icon-btn back" type="button" aria-label="Kembali"></button>
+    <a class="brand" href="#/dashboard" aria-label="BIO-CURE, ke Beranda" data-icon="fish"></a>
+    <h1 id="page-title" class="titles">Beranda</h1>
+    <div class="chips">
+      <span id="chip-esp" class="chip"><i class="dot"></i><span class="label">Alat</span></span>
+      <a id="chip-notif" class="icon-btn" href="#/notifikasi" aria-label="Notifikasi" data-icon="bell"><span class="count" hidden></span></a>
+    </div>
+  </header>
+  <main id="app"></main>
+  <nav class="tabs" aria-label="Menu utama">
+    <a href="#/dashboard" data-icon="home"><span>Beranda</span></a>
+    <a href="#/riwayat" data-icon="history"><span>Riwayat</span></a>
+    <a href="#/pengaturan" data-icon="sliders"><span>Pengaturan</span></a>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

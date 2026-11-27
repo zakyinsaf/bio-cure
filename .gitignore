@@ -1,0 +1,16 @@
+# rahasia alat (WiFi & access token) — salin dari secrets.example.h
+firmware/BIO-CURE/secrets.h
+arsip/versi-supabase/firmware/config.h
+
+# pengaturan lokal editor / Claude Code
+.claude/
+.vercel/
+.vscode/
+
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# salinan bersih untuk upload manual ke GitHub
+upload-github/
