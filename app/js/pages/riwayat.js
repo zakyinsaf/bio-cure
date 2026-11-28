@@ -1,6 +1,7 @@
 // app/js/pages/riwayat.js — daftar pengeringan yang sudah/sedang berjalan (ringkas, satu baris per pengeringan)
 import { batches as batchData } from '../data.js';
 import { tb } from '../tb.js';
+import { toKg } from '../store.js';
 import { el, toast } from '../ui.js';
 import { icon, art } from '../icons.js';
 import { median, moistureNow } from '../drying.js';
@@ -33,7 +34,7 @@ export async function renderHistory(root) {
   // berat akhir = nilai tengah 5 data berat terakhir dalam rentang waktu pengeringan
   const finals = await Promise.all(list.map((b) => tb.history(['weight'],
     Date.parse(b.started_at), b.ended_at ? Date.parse(b.ended_at) : Date.now(), { limit: 5, orderBy: 'DESC' })
-    .then((r) => (r?.weight ?? []).map((p) => Number(p.value)))
+    .then((r) => (r?.weight ?? []).map((p) => toKg(p.value)).filter((v) => v != null))
     .catch(() => [])));
 
   card.replaceChildren(...list.map((b, i) => {

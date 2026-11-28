@@ -1,5 +1,5 @@
 // app/sw.js — simpan file aplikasi di cache supaya tetap terbuka saat offline / sinyal lemah
-const CACHE = 'biocure-v6';                 // naikkan (v3, v4, …) bila daftar ASSETS berubah
+const CACHE = 'biocure-v7';                 // naikkan (v3, v4, …) bila daftar ASSETS berubah
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/charts.js', './js/condition.js', './js/config.js', './js/data.js', './js/drying.js',

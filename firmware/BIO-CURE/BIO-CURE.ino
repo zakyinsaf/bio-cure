@@ -497,6 +497,7 @@ void publishClientAttributes() {
   doc["relayType"] = RELAY_ACTIVE_HIGH ? "ACTIVE_HIGH" : "ACTIVE_LOW";
   doc["tecPWMPin"] = TEC_PWM_PIN;
   doc["loadCellCalibration"] = scaleFactor / 1000.0f;   // per gram, sama dengan V2.0
+  doc["weightUnit"] = "kg";                             // telemetri weight dalam kg (V2.0: gram)
   doc["hardwareStatus"] = hx711Ready ? "READY" : "HX711_ERROR";
   doc["scaleCalibrated"] = scaleCalibrated;
   doc["appliedConfigVersion"] = cfg.configVersion;

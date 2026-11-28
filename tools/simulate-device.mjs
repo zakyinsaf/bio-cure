@@ -103,7 +103,7 @@ async function loadShared() {
 }
 
 async function sendClientAttributes() {
-  await post('/attributes', { firmwareVersion: 'sim-2.1', deviceModel: 'Simulator', scaleCalibrated: true, appliedConfigVersion: cfg.configVersion });
+  await post('/attributes', { firmwareVersion: 'sim-2.1', deviceModel: 'Simulator', weightUnit: 'kg', scaleCalibrated: true, appliedConfigVersion: cfg.configVersion });
 }
 
 // RPC dari aplikasi (tare, calibrate, reboot) — long polling

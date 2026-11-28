@@ -72,6 +72,9 @@ Hanya satu pengeringan yang bisa berjalan karena alatnya satu. Ikan lain bisa di
    Relay aktif-LOW? Ubah `RELAY_ACTIVE_HIGH` menjadi `false`.
 4. Upload, lalu buka Serial Monitor (115200). Pesan `MQTT CONNECTED` berarti ESP32 sudah tersambung ke ThingsBoard.
 
+> Masih memakai kode V2.0 (`BIO-CURE-2.ino`)? Kode itu mengirim berat dalam **gram**. Aplikasi mengenalinya dari versi firmware `2.0.x` lalu mengubahnya ke kg, jadi bacaan tetap benar (cek di Pengaturan → Info alat → "Satuan berat dari alat").
+> Tetapi V2.0 tidak menjawab perintah dari aplikasi: tombol **Nol-kan timbangan** dan **Kalibrasi timbangan** tidak akan berhasil, dan pada Mulai pengeringan pilih "Lewati, timbangan sudah nol". Untuk fitur lengkap, upload V2.1.
+
 ### Kalibrasi load cell
 
 Faktor kalibrasi kelompok (**204,45 per gram**) sudah dipakai sebagai nilai awal, jadi berat langsung terbaca dalam kg.

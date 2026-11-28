@@ -25,6 +25,19 @@ let lastAlarmTs = null;
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const bool = (v) => (v == null ? null : v === true || v === 'true' || Number(v) >= 0.5);
 
+// Satuan berat yang dikirim alat. Firmware V2.0 kelompok mengirim gram (OLED "g").
+// Firmware V2.1 mengirim kg dan atribut client weightUnit. Di dalam aplikasi berat selalu kg.
+export function weightUnit(device = store.device) {
+  const c = device?.client ?? {};
+  const unit = String(c.weightUnit ?? '').trim().toLowerCase();
+  if (unit === 'g' || unit === 'kg') return unit;
+  return /^2\.0(\.|$)/.test(String(c.firmwareVersion ?? '').trim()) ? 'g' : 'kg';
+}
+export function toKg(v, unit = weightUnit()) {
+  const n = num(v);
+  return n == null ? null : unit === 'g' ? n / 1000 : n;
+}
+
 function toRow(ts, v) {
   return {
     ts: new Date(ts).toISOString(),
@@ -49,20 +62,24 @@ function setError(e) {
 }
 
 // ---------- riwayat 6 jam (rata-rata per menit) ----------
-async function loadHistory() {
+function fetchHistory() {
   const end = Date.now();
-  const h = await tb.history(['temperature', 'humidity', 'weight', 'fan', 'tec'], end - LIVE_MS, end, { interval: 60e3, agg: 'AVG', limit: 1000 });
+  return tb.history(['temperature', 'humidity', 'weight', 'fan', 'tec'], end - LIVE_MS, end, { interval: 60e3, agg: 'AVG', limit: 1000 });
+}
+
+// dipanggil setelah atribut alat dimuat, supaya satuan berat sudah diketahui
+function setHistory(h) {
   const byTs = new Map();
   for (const [k, arr] of Object.entries(h ?? {})) {
     for (const p of arr ?? []) {
       if (p.value == null) continue;
       const o = byTs.get(p.ts) ?? {};
-      o[k] = p.value;
+      o[k] = k === 'weight' ? toKg(p.value) : p.value;
       byTs.set(p.ts, o);
     }
   }
   store.live = [...byTs.entries()].sort((a, b) => a[0] - b[0]).map(([ts, v]) => toRow(ts, v));
-  tagRows();                       // riwayat bisa selesai dimuat setelah daftar batch
+  tagRows();
 }
 
 // ---------- telemetri terbaru ----------
@@ -78,7 +95,7 @@ async function pollLatest() {
   const v = {};
   for (const [k, arr] of Object.entries(l)) {
     const p = arr?.[0];
-    if (p && p.value != null && ts - p.ts <= FRESH_MS) v[k] = p.value;
+    if (p && p.value != null && ts - p.ts <= FRESH_MS) v[k] = k === 'weight' ? toKg(p.value) : p.value;
   }
   store.latest = { ts, ...v };
   const lastTs = store.live.length ? Date.parse(store.live.at(-1).ts) : 0;
@@ -120,7 +137,8 @@ async function run(fn, { force = false } = {}) {
 
 export async function initStore() {
   try {
-    await Promise.all([loadMeta(), loadHistory()]);
+    const [, history] = await Promise.all([loadMeta(), fetchHistory()]);
+    setHistory(history);
     await pollLatest();
     setError(null);
   } catch (e) {

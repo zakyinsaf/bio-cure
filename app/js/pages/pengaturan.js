@@ -1,7 +1,7 @@
 // app/js/pages/pengaturan.js — pengaturan ala menu HP: yang sering dipakai di atas, yang teknis di "Lanjutan"
 import { tb, logout, currentUser } from '../tb.js';
 import { saveSettings, DEFAULT_SETTINGS } from '../data.js';
-import { store, onChange, refreshMeta } from '../store.js';
+import { store, onChange, refreshMeta, weightUnit } from '../store.js';
 import { el, toast, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { getThemeMode, setThemeMode } from '../theme.js';
@@ -204,6 +204,7 @@ export function renderDeviceInfo(root) {
       el('dt', {}, 'Pengaturan'), el('dd', {}, synced ? 'Sudah diterima alat' : device.online ? 'Menunggu alat…' : 'Dikirim saat alat online'),
       el('dt', {}, 'Timbangan'), el('dd', {}, cl.scaleCalibrated === true ? 'Sudah dikalibrasi' : cl.scaleCalibrated === false ? 'Belum dikalibrasi' : '—'),
       el('dt', {}, 'Bacaan timbangan'), el('dd', {}, latest?.weight != null ? `${fmtNum(latest.weight, 3)} kg` : '—'),
+      el('dt', {}, 'Satuan berat dari alat'), el('dd', {}, weightUnit(device) === 'g' ? 'gram (ditampilkan dalam kg)' : 'kg'),
       el('dt', {}, 'Pemanas'), el('dd', {}, latest?.tecPWM != null ? (latest.tecPWM > 0 ? `Nyala ${latest.tecPWM}%` : 'Mati') : '—'),
       el('dt', {}, 'Versi program alat'), el('dd', {}, cl.firmwareVersion ?? '—'));
   }

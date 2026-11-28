@@ -1,7 +1,7 @@
 // app/js/pages/riwayat-detail.js — detail satu pengeringan: ringkasan, satu grafik (pilih Berat/Suhu/Kelembapan), lainnya
 import { batches as batchData } from '../data.js';
 import { tb } from '../tb.js';
-import { store, refreshMeta } from '../store.js';
+import { store, refreshMeta, toKg } from '../store.js';
 import { el, toast, confirmDialog, formDialog, downloadCsv } from '../ui.js';
 import { icon } from '../icons.js';
 import { moistureNow } from '../drying.js';
@@ -39,7 +39,7 @@ export async function renderBatchDetail(root, { id }) {
       for (const p of arr ?? []) {
         if (p.value == null) continue;
         const o = byTs.get(p.ts) ?? {};
-        o[k] = Number(p.value);
+        o[k] = k === 'weight' ? toKg(p.value) : Number(p.value);
         byTs.set(p.ts, o);
       }
     }
