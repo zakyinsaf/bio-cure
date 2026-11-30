@@ -1,6 +1,12 @@
 # rahasia alat (WiFi & access token) — salin dari secrets.example.h
 firmware/BIO-CURE/secrets.h
+firmware/BIO-CURE-2/secrets.h
+firmware/BIO-CURE-3/secrets.h
+firmware/secrets.h
 arsip/versi-supabase/firmware/config.h
+
+# Salinan lokal V2 dengan kredensial tertanam. Sketch yang dibagikan ada di firmware/BIO-CURE-2/.
+firmware/BIO-CURE/BIO-CURE-2.ino
 
 # pengaturan lokal editor / Claude Code
 .claude/
