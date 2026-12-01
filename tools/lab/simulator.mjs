@@ -10,6 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function startSimulator({
   url = 'mqtt://127.0.0.1:1883',
   deviceId = 'biocure-01',
+  variant = 0,
   persistPath = path.resolve('.local/device.json'),
   reset = false,
 } = {}) {
@@ -20,7 +21,8 @@ export async function startSimulator({
   let persisted = null;
   try { persisted = JSON.parse(fs.readFileSync(persistPath, 'utf8')); } catch { /* mulai baru */ }
 
-  const model = new DeviceModel({ deviceId, speed: 60, persisted });
+  const model = new DeviceModel({ deviceId, speed: 60, persisted, variant });
+  const tag = `[sim ${deviceId}]`;
   const prefix = `biocure/v1/${deviceId}`;
   const topics = {
     telemetry: `${prefix}/telemetry`,
@@ -74,7 +76,7 @@ export async function startSimulator({
         fs.mkdirSync(path.dirname(persistPath), { recursive: true });
         fs.writeFileSync(persistPath, JSON.stringify(model.snapshotPersist(), null, 2));
       } catch (e) {
-        console.error('[sim] gagal menyimpan state:', e.message);
+        console.error(`${tag} gagal menyimpan state:`, e.message);
       }
     }, 250);
   };
@@ -171,7 +173,7 @@ export async function startSimulator({
 
   client.on('connect', () => {
     connected = true;
-    console.log(`[sim] tersambung ke ${url}`);
+    console.log(`${tag} tersambung ke ${url}`);
     client.subscribe(topics.cmd, { qos: 1 });
     publishPresence();
     publishState({ force: true });
@@ -184,11 +186,11 @@ export async function startSimulator({
     if (topic !== topics.cmd) return;
     let cmd;
     try { cmd = JSON.parse(buf.toString()); } catch { return; }
-    handleCommand(cmd).catch((e) => console.error('[sim] command error:', e.message));
+    handleCommand(cmd).catch((e) => console.error(`${tag} command error:`, e.message));
   });
 
   client.on('close', () => { connected = false; });
-  client.on('error', (e) => console.error('[sim] MQTT error:', e.message));
+  client.on('error', (e) => console.error(`${tag} MQTT error:`, e.message));
 
   const TICK_MS = 1000;
   let last = Date.now();

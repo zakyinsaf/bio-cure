@@ -7,6 +7,9 @@
 // Broker MQTT WS   : ws://localhost:5600/mqtt (dipakai browser)
 // Web              : http://localhost:5600
 //
+// Beberapa alat tiruan dijalankan sekaligus. Atur daftarnya lewat env DEVICES:
+//   DEVICES=biocure-01,biocure-02 npm run lab
+//
 // Semua data lab disimpan di .local/ (tidak masuk git). Hapus dengan npm run lab:reset.
 import http from 'node:http';
 import net from 'node:net';
@@ -22,7 +25,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web');
 const PORT = Number(process.env.PORT ?? 5600);
 const MQTT_PORT = Number(process.env.MQTT_PORT ?? 1883);
-const DEVICE_ID = process.env.DEVICE_ID ?? 'biocure-01';
+const DEVICE_IDS = (process.env.DEVICES ?? process.env.DEVICE_IDS ?? 'biocure-01,biocure-02,biocure-03')
+  .split(',')
+  .map((id) => id.trim())
+  .filter(Boolean);
+if (!DEVICE_IDS.length) {
+  console.error('Daftar DEVICES kosong. Contoh: DEVICES=biocure-01,biocure-02 npm run lab');
+  process.exit(1);
+}
 const RESET = process.argv.includes('--reset');
 
 const TYPES = {
@@ -59,7 +69,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: true, broker: 'aedes', deviceId: DEVICE_ID, mqttPort: MQTT_PORT }));
+      res.end(JSON.stringify({ ok: true, broker: 'aedes', devices: DEVICE_IDS, mqttPort: MQTT_PORT }));
       return;
     }
     let rel = decodeURIComponent(url.pathname);
@@ -98,21 +108,26 @@ server.on('error', (err) => {
 server.listen(PORT, '127.0.0.1', async () => {
   console.log(`[web] http://localhost:${PORT}`);
   console.log(`[mqtt] broker WS   ws://localhost:${PORT}/mqtt`);
-  const sim = await startSimulator({
-    url: `mqtt://127.0.0.1:${MQTT_PORT}`,
-    deviceId: DEVICE_ID,
-    persistPath: path.join(ROOT, '.local', 'device.json'),
-    reset: RESET,
-  });
-  console.log(`[sim] ESP32 tiruan ${DEVICE_ID} siap`);
-  console.log('\nBuka http://localhost:' + PORT + ' — tekan Ctrl+C untuk berhenti.\n');
+  const sims = [];
+  for (const [index, deviceId] of DEVICE_IDS.entries()) {
+    const sim = await startSimulator({
+      url: `mqtt://127.0.0.1:${MQTT_PORT}`,
+      deviceId,
+      variant: index,
+      persistPath: path.join(ROOT, '.local', 'devices', `${deviceId}.json`),
+      reset: RESET,
+    });
+    sims.push(sim);
+    console.log(`[sim] ESP32 tiruan ${deviceId} siap`);
+  }
+  console.log(`\nBuka http://localhost:${PORT} — ${DEVICE_IDS.length} alat tiruan aktif. Tekan Ctrl+C untuk berhenti.\n`);
 
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
     console.log('\n[lab] menutup…');
-    await sim.close().catch(() => {});
+    await Promise.all(sims.map((sim) => sim.close().catch(() => {})));
     wss.close();
     server.close();
     mqttServer.close();

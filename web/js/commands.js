@@ -1,5 +1,6 @@
-// web/js/commands.js — pembungkus perintah ke alat + pesan kesalahan manusiawi.
+// web/js/commands.js — pembungkus perintah ke alat aktif + pesan kesalahan manusiawi.
 import { sendCommand } from './transport.js';
+import { getActiveId } from './store.js';
 import { toast } from './ui.js';
 
 export const COMMAND_LABEL = {
@@ -39,15 +40,17 @@ export function commandLabel(type, payload) {
 
 export function friendlyError(err) {
   if (!err) return 'Perintah gagal.';
-  if (err.code === 'OFFLINE') return 'MQTT belum tersambung. Periksa lab lokal.';
-  if (err.code === 'TIMEOUT') return 'Alat tidak menjawab. Periksa daya dan WiFi ESP32.';
+  if (err.code === 'NO_DEVICE') return 'Belum ada alat yang dipilih.';
+  if (err.code === 'OFFLINE') return 'MQTT belum tersambung. Periksa broker dan jaringan.';
+  if (err.code === 'TIMEOUT') return 'Alat tidak menjawab. Periksa daya dan WiFi perangkat.';
   if (err.code === 'PUBLISH') return 'Perintah gagal dikirim ke broker.';
   return err.message || 'Perintah ditolak alat.';
 }
 
-export async function runCommand(type, payload = {}, { timeout = 3200, success = null } = {}) {
+export async function runCommand(type, payload = {}, { timeout = 3200, success = null, deviceId = null } = {}) {
+  const target = deviceId ?? getActiveId();
   try {
-    const ack = await sendCommand(type, payload, { timeout });
+    const ack = await sendCommand(target, type, payload, { timeout });
     if (success) toast(success, { tone: 'good' });
     return ack;
   } catch (err) {
@@ -56,7 +59,11 @@ export async function runCommand(type, payload = {}, { timeout = 3200, success =
   }
 }
 
-export const setFan = (mode, state) => runCommand('setFan', mode === 'AUTO' ? { mode } : { mode, state });
-export const setTec = (mode, state, power = null) =>
-  runCommand('setTec', power == null ? (mode === 'AUTO' ? { mode } : { mode, state }) : { mode, state, power });
-export const simAction = (action, extra = {}) => runCommand('sim', { action, ...extra });
+export const setFan = (mode, state, deviceId = null) =>
+  runCommand('setFan', mode === 'AUTO' ? { mode } : { mode, state }, { deviceId });
+
+export const setTec = (mode, state, power = null, deviceId = null) =>
+  runCommand('setTec', power == null ? (mode === 'AUTO' ? { mode } : { mode, state }) : { mode, state, power }, { deviceId });
+
+export const simAction = (action, extra = {}, deviceId = null) =>
+  runCommand('sim', { action, ...extra }, { deviceId });

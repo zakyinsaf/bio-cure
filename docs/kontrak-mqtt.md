@@ -6,7 +6,7 @@ Kontrak ini dipakai oleh web baru, simulator ESP32, dan nantinya firmware. Semua
 biocure/v1/{deviceId}
 ```
 
-`deviceId` bawaan lab: `biocure-01`.
+`deviceId` di lab: `biocure-01`, `biocure-02`, `biocure-03` (bisa diatur lewat `DEVICES`). Web berlangganan wildcard `biocure/v1/+/<topik>` sehingga alat baru langsung terdeteksi tanpa daftar tetap.
 
 ## Topik
 
@@ -21,6 +21,8 @@ biocure/v1/{deviceId}
 | `.../event` | alat → semua | tidak | Kejadian penting (target, sensor, jaringan, batch). |
 
 Web hanya mengubah tampilan status aktuator setelah menerima `state`/`ack` dari alat. Web tidak memakai status optimistis.
+
+Alat dianggap **online** hanya bila `presence.online` bernilai `true` dan telemetri terakhir tidak lebih tua dari 8 detik. Bila data berhenti, panel menampilkan *Tidak terhubung*, mengosongkan status aktuator, dan menonaktifkan kontrol. Pesan `state`/`config` retained tetap dipakai untuk mengisi form setelah alat kembali.
 
 ## Perintah (`.../cmd`)
 

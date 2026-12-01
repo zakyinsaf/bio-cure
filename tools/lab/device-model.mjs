@@ -52,10 +52,11 @@ function weather(simMs) {
 const es = (t) => 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
 
 export class DeviceModel {
-  constructor({ deviceId = 'biocure-01', speed = 60, persisted = null } = {}) {
+  constructor({ deviceId = 'biocure-01', speed = 60, persisted = null, variant = 0 } = {}) {
     this.deviceId = deviceId;
     this.speed = speed;
-    this.simMs = Date.now();
+    this.variant = variant;
+    this.simMs = Date.now() + variant * 19 * 60e3;
     this.startedAt = Date.now();
     this.seq = 0;
     this.configVersion = Number(persisted?.configVersion) || 1;
@@ -73,8 +74,8 @@ export class DeviceModel {
     this.sensorOk = true;
     this.wifiOnline = true;
     this.forceNight = false;
-    this.temperature = 32;
-    this.humidity = 70;
+    this.temperature = 29 + (variant % 4) * 1.4;
+    this.humidity = 68 + (variant % 3) * 3;
     this.rawWeight = 0;
     this.weight = 0;
     this.activeHumidity = 70;
@@ -352,9 +353,9 @@ export class DeviceModel {
     return {
       online: this.wifiOnline,
       ts: Date.now(),
-      ip: '192.168.1.42',
+      ip: `192.168.1.${42 + this.variant}`,
       ssid: 'Lab-BIO-CURE',
-      rssi: this.wifiOnline ? -58 - Math.round(Math.random() * 6) : null,
+      rssi: this.wifiOnline ? -58 + this.variant - Math.round(Math.random() * 6) : null,
       fw: '4.0.0-lab',
       uptime: this.uptime(),
       mode: this.wifiOnline ? 'station' : 'offline',

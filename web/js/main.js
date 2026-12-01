@@ -3,9 +3,9 @@ import { el, toast } from './ui.js';
 import { icon } from './icons.js';
 import { initStore, onChange, statusInfo, store, deviceView } from './store.js';
 import { fmtAgo } from './format.js';
-import { applyTheme, getTheme, nextTheme, setTheme, onTheme, THEMES } from './theme.js';
 import { openNotifications } from './notifications.js';
-import { DEVICE_ID } from './config.js';
+import { openDevices } from './devices.js';
+import { IS_LOCAL } from './config.js';
 import * as beranda from './pages/beranda.js';
 import * as kontrol from './pages/kontrol.js';
 import * as riwayat from './pages/riwayat.js';
@@ -23,12 +23,15 @@ const railNav = document.getElementById('rail-nav');
 const tabbar = document.getElementById('tabbar');
 const pageTitle = document.getElementById('page-title');
 const pageEyebrow = document.getElementById('page-eyebrow');
-const linkPill = document.getElementById('link-pill');
-const linkLabel = document.getElementById('link-label');
-const railPill = document.getElementById('rail-pill');
+const banner = document.getElementById('app-banner');
+const deviceBtn = document.getElementById('device-btn');
+const deviceDot = document.getElementById('device-dot');
+const deviceName = document.getElementById('device-name');
+const deviceSub = document.getElementById('device-sub');
+const railDot = document.getElementById('rail-dot');
 const railName = document.getElementById('rail-name');
 const railMeta = document.getElementById('rail-meta');
-const themeBtn = document.getElementById('theme-btn');
+const railBadge = document.getElementById('rail-badge');
 const notifBtn = document.getElementById('notif-btn');
 const notifCount = document.getElementById('notif-count');
 
@@ -70,53 +73,93 @@ function route() {
   cleanup = item.page.render(view) ?? null;
 }
 
-function syncThemeButton() {
-  const theme = THEMES.find((t) => t.id === getTheme()) ?? THEMES[0];
-  themeBtn.replaceChildren(icon(theme.icon));
-  themeBtn.title = `Tema: ${theme.label}`;
-  themeBtn.setAttribute('aria-label', `Tema: ${theme.label}. Klik untuk mengganti.`);
+function cssState(st) {
+  if (st.state === 'online') return 'online';
+  if (st.state === 'connecting') return 'connecting';
+  if (st.state === 'empty') return 'empty';
+  if (st.state === 'waiting') return 'offline';
+  return 'offline';
+}
+
+function updateBanner(v, st) {
+  let tone = null;
+  let title = '';
+  let detail = '';
+
+  if (store.transport.state === 'offline') {
+    tone = 'danger';
+    title = 'Tidak terhubung';
+    detail = st.detail || 'Broker MQTT tidak terjangkau.';
+  } else if (store.transport.state === 'connecting') {
+    tone = 'warn';
+    title = 'Menyambung';
+    detail = 'Menghubungkan ke broker MQTT…';
+  } else if (!store.activeId) {
+    tone = 'neutral';
+    title = 'Belum ada alat';
+    detail = 'Alat muncul otomatis setelah mengirim data ke broker.';
+  } else if (!v.online) {
+    tone = 'warn';
+    title = `${v.name} offline`;
+    detail = 'Kontrol dinonaktifkan sampai alat kembali mengirim data.';
+  }
+
+  if (!title) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  banner.dataset.tone = tone;
+  banner.replaceChildren(
+    icon(tone === 'danger' ? 'wifiOff' : tone === 'warn' ? 'alert' : 'cpu'),
+    el('span', {}, el('strong', {}, title), ` — ${detail}`),
+  );
 }
 
 function updateChrome() {
   const v = deviceView();
   const st = statusInfo();
-  const cssState = st.state === 'waiting' ? 'connecting' : st.state;
+  const state = cssState(st);
 
-  linkPill.dataset.state = cssState;
-  linkLabel.textContent = st.label;
-  linkPill.title = st.detail;
+  deviceDot.dataset.state = state;
+  deviceName.textContent = v.id ? v.name : 'Menunggu alat';
+  deviceSub.textContent = st.label;
 
-  railPill.dataset.state = cssState;
-  railPill.title = st.detail;
-  railName.textContent = `BIO-CURE ${DEVICE_ID.replace(/^biocure-?/i, '') || '01'}`;
-  railMeta.textContent = st.state === 'online'
-    ? `Data ${fmtAgo(v.lastTelemetryAt)} · ${v.rssi == null ? 'RSSI —' : `${v.rssi} dBm`}`
+  railDot.dataset.state = state;
+  railName.textContent = v.id ? v.name : 'Menunggu alat';
+  railMeta.textContent = v.online
+    ? `Data ${fmtAgo(v.lastTelemetryAt)}${v.rssi == null ? '' : ` · ${v.rssi} dBm`}`
     : st.detail;
+
+  railBadge.textContent = IS_LOCAL ? 'Lab lokal · MQTT' : 'MQTT';
 
   const unread = store.unread;
   notifCount.hidden = unread <= 0;
   notifCount.textContent = unread > 99 ? '99+' : String(unread);
+
+  updateBanner(v, st);
 }
 
 // ---------- boot ----------
 buildNav();
-syncThemeButton();
 notifBtn.prepend(icon('bell'));
 
-themeBtn.addEventListener('click', () => {
-  const next = nextTheme(getTheme());
-  setTheme(next);
-  syncThemeButton();
-  const t = THEMES.find((x) => x.id === next);
-  toast(`Tema ${t.label.toLowerCase()}`, { tone: 'neutral', timeout: 1600 });
-});
-
+deviceBtn.addEventListener('click', openDevices);
 notifBtn.addEventListener('click', openNotifications);
 
-onTheme(syncThemeButton);
 onChange(updateChrome);
 window.addEventListener('hashchange', route);
 
 initStore();
 route();
 updateChrome();
+
+// toast kecil saat perangkat pertama kali terdeteksi (sekali per sesi).
+let greeted = false;
+onChange(() => {
+  if (greeted) return;
+  if (store.activeId) {
+    greeted = true;
+    toast(`${deviceView().name} terdeteksi`, { tone: 'good', timeout: 2200 });
+  }
+});

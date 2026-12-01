@@ -18,7 +18,7 @@ export function openNotifications() {
 
   function render() {
     const key = store.notifications
-      .map((n) => `${n.id}:${isReadEvent(n.id) ? 1 : 0}`)
+      .map((n) => `${n.uid}:${isReadEvent(n.uid) ? 1 : 0}`)
       .join('|');
     if (key === lastKey) return;
     lastKey = key;
@@ -42,14 +42,15 @@ export function openNotifications() {
 
     const wrap = el('div');
     for (const n of list.slice(0, 40)) {
-      const unread = !isReadEvent(n.id);
+      const unread = !isReadEvent(n.uid);
       const item = el('button', {
         class: `notif-item${unread ? ' unread' : ''}`,
         type: 'button',
-        onclick: () => { markRead(n.id); render(); },
+        onclick: () => { markRead(n.uid); render(); },
       },
         el('div', { class: 'ico', 'data-tone': eventVisual(n.level) }, icon(EVENT_ICON[n.type] ?? 'info')),
         el('div', { class: 'body' },
+          el('div', { class: 'notif-device' }, n.deviceName ?? n.deviceId ?? 'Alat'),
           el('div', { class: 'title' }, n.title),
           n.body ? el('div', { class: 'sub' }, n.body) : null,
           el('div', { class: 'time' }, `${fmtAgo(n.ts)} · ${fmtDayClock(n.ts)}`)));

@@ -2,7 +2,7 @@
 
 > **Catatan implementasi:** aplikasi dan firmware di folder ini memakai **ThingsBoard Cloud** (sama dengan kode ESP32 kelompok), bukan Supabase seperti rancangan di bawah. Lihat [PANDUAN-SINGKAT.md](PANDUAN-SINGKAT.md). Versi Supabase disimpan di `arsip/versi-supabase/`.
 >
-> **Lab lokal MQTT (tahap baru):** web baru ada di `web/` dan perangkat tiruan ada di `tools/lab/`. Jalankan `npm install && npm run lab`, lalu buka <http://localhost:5600>. Lihat [docs/lab-lokal.md](docs/lab-lokal.md) dan [docs/kontrak-mqtt.md](docs/kontrak-mqtt.md). Aplikasi ThingsBoard lama di `app/` tidak diubah.
+> **Lab lokal MQTT (tahap baru):** web baru ada di `web/` dan beberapa perangkat tiruan ada di `tools/lab/`. Jalankan `npm install && npm run lab`, lalu buka <http://localhost:5600>. Secara bawaan ada tiga alat (`biocure-01`–`03`), bisa diatur lewat `DEVICES`. Panel mendukung 2–5 alat, tanpa data contoh, dengan pilihan tema Catppuccin/GitHub/macOS. Lihat [docs/lab-lokal.md](docs/lab-lokal.md) dan [docs/kontrak-mqtt.md](docs/kontrak-mqtt.md). Aplikasi ThingsBoard lama di `app/` tidak diubah.
 
 Panduan membangun sistem aplikasi BIO-CURE: firmware ESP32, backend Supabase, dan aplikasi web (PWA) yang bisa dipasang di HP.
 

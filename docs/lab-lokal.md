@@ -13,12 +13,18 @@ npm install
 npm run lab
 ```
 
-Buka <http://localhost:5600>.
+Buka <http://localhost:5600>. Secara bawaan lab menjalankan **tiga alat tiruan** (`biocure-01`, `biocure-02`, `biocure-03`) supaya tampilan multi-perangkat bisa diuji. Atur daftarnya bila perlu:
+
+```bash
+DEVICES=biocure-01,biocure-02 npm run lab
+```
+
+Gunakan 2–5 ID. Setiap alat punya state sendiri dan muncul otomatis di panel.
 
 Perintah lain:
 
 ```bash
-npm run lab:reset   # hapus state simulator, mulai dari rak kosong
+npm run lab:reset   # hapus state semua simulator, mulai dari rak kosong
 npm run serve:web   # hanya file web (tanpa broker/simulator)
 ```
 
@@ -41,7 +47,13 @@ Web memakai origin yang sama, jadi `MQTT_URL` tidak perlu diubah saat port web d
 2. **ESP32 tiruan** di `tools/lab/simulator.mjs` dengan model perilaku di `tools/lab/device-model.mjs`.
 3. **Web** di `web/` — modul ES tanpa build step.
 
-State simulator disimpan di `.local/device.json` (tidak masuk git). Hapus dengan `npm run lab:reset`.
+State simulator disimpan per alat di `.local/devices/<deviceId>.json` (tidak masuk git). Hapus dengan `npm run lab:reset`.
+
+## Multi-perangkat
+
+Web berlangganan topik wildcard `biocure/v1/+/...`, jadi setiap alat yang mengirim data ke broker langsung terdeteksi tanpa konfigurasi ulang. Klik chip perangkat di kanan atas untuk memilih alat yang dikendalikan. Pilihan terakhir disimpan di browser.
+
+Status **Terhubung** hanya tampil bila alat mengirim presence online *dan* telemetri masih segar (≤ 8 detik). Jika data berhenti, panel menampilkan **Tidak terhubung**, mengosongkan status aktuator, dan menonaktifkan tombol sampai data masuk lagi. Tidak ada data contoh atau status cadangan.
 
 ## Alur yang bisa diuji
 
@@ -65,17 +77,21 @@ Status besar selalu berasal dari topik `state` alat, bukan dari klik pengguna. J
 
 ### Panel lab
 
-Di halaman **Kontrol**:
+Di halaman **Kontrol**, panel ini hanya muncul saat web dibuka dari localhost dan bekerja pada **alat yang sedang dipilih**:
 
 - **Sensor suhu** — mensimulasikan sensor error. Kipas dipaksa nyala, TEC dikunci.
-- **Jaringan alat** — memutus/menyambungkan simulator. Perintah dari web akan gagal/timeout saat offline.
+- **Jaringan alat** — memutus/menyambungkan simulator aktif. Perintah dari web akan gagal/timeout saat offline.
 - **Mode malam** — membalik siang/malam untuk menguji pembatasan TEC.
-- **Isi rak 3 kg** — membuat batch contoh (KA 75% → 40%).
+- **Isi rak 3 kg** — membuat batch simulasi (KA 75% → 40%).
 - **Naikkan/Turunkan suhu** — mengubah suhu simulasi untuk memicu kipas atau pengaman TEC.
 
 ### Riwayat
 
-Halaman **Riwayat** menampilkan sesi live (jika ada batch) dan tiga batch contoh. Batch contoh diberi label **Data contoh** dan tidak dipakai untuk keputusan nyata.
+Halaman **Riwayat** hanya menampilkan sesi pengeringan live dari alat yang sedang terhubung — tanpa batch contoh. Grafik dikumpulkan dari telemetri selama halaman terbuka. Riwayat permanen akan diisi setelah Supabase disambungkan.
+
+### Tema
+
+Buka **Pengaturan → Tampilan** untuk memilih tema Catppuccin (Mocha, Macchiato, Frappé, Latte), GitHub, macOS, atau ikut sistem. Preferensi disimpan di browser, bukan di alat.
 
 ## Struktur file
 
@@ -88,19 +104,20 @@ web/
   vendor/mqtt.min.js     # klien MQTT browser
   js/
     main.js              # shell, router hash, status koneksi
-    config.js            # deviceId + URL broker
-    transport.js         # MQTT-over-WebSocket + antrean ack/timeout
-    store.js             # state live, riwayat, notifikasi
+    config.js            # URL broker + helper topik per perangkat
+    transport.js         # MQTT-over-WebSocket, wildcard + antrean ack/timeout
+    store.js             # registry banyak perangkat, riwayat, notifikasi
+    devices.js           # laci pemilih perangkat (auto-discovery)
     commands.js          # pembungkus perintah + pesan error
     components.js        # kartu aktuator, batch, metrik
     chart.js             # grafik SVG
     drying.js            # kadar air, target, ETA
     notifications.js     # laci notifikasi
-    theme.js             # gelap/terang/sistem
+    theme.js             # registry palet Catppuccin/GitHub/macOS
     pages/               # beranda, kontrol, riwayat, pengaturan
 tools/
-  local-lab.mjs          # broker + web + simulator
-  lab/simulator.mjs      # ESP32 tiruan
+  local-lab.mjs          # broker + web + beberapa simulator
+  lab/simulator.mjs      # ESP32 tiruan (satu instance per deviceId)
   lab/device-model.mjs   # fisika & logika kontrol
 docs/
   kontrak-mqtt.md        # topik, payload, aturan keselamatan

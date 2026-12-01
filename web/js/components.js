@@ -2,28 +2,8 @@
 import { el } from './ui.js';
 import { icon } from './icons.js';
 import { fmtAgo, fmtDayClock, fmtDuration, fmtKg, fmtLatency, fmtNum, fmtPct } from './format.js';
-import { fanReasonText, store, tecReasonText } from './store.js';
+import { fanReasonText, tecReasonText } from './store.js';
 import { batchProgress, estimateEta, moistureNow } from './drying.js';
-
-// ---------- metrik kecil ----------
-export function createMetric({ iconName, label, tone = 'accent', value = '—', unit = '', sub = '' }) {
-  const v = el('span', {}, value);
-  const u = el('small', {}, unit ? ` ${unit}` : '');
-  const valueEl = el('div', { class: 'metric-value' }, v, u);
-  const subEl = el('div', { class: 'metric-sub' }, sub);
-  const node = el('div', { class: 'metric', 'data-tone': tone },
-    el('div', { class: 'metric-top' }, icon(iconName), el('span', {}, label)),
-    valueEl, subEl);
-  return {
-    node,
-    update({ value: nextValue = '—', unit: nextUnit = '', sub: nextSub = '' } = {}) {
-      v.textContent = nextValue;
-      u.textContent = nextUnit ? ` ${nextUnit}` : '';
-      u.hidden = !nextUnit;
-      subEl.textContent = nextSub;
-    },
-  };
-}
 
 // ---------- aktuator kipas / TEC ----------
 export function createActuator({ kind, onSet, onPower }) {
@@ -101,33 +81,40 @@ export function createActuator({ kind, onSet, onPower }) {
     const mode = isTec ? v.tecMode : v.fanMode;
     const reasonCode = isTec ? v.tecReason : v.fanReason;
 
-    node.dataset.on = String(Boolean(on));
+    node.dataset.on = String(online && Boolean(on));
     node.dataset.busy = String(pending);
 
-    big.textContent = on == null ? '—' : on ? 'Nyala' : 'Mati';
-    if (isTec) {
-      small.textContent = mode === 'MANUAL'
-        ? `Manual${on ? ` · PWM ${fmtPct(v.tecPWM)}` : ''}`
-        : `Otomatis${on ? ` · PWM ${fmtPct(v.tecPWM)}` : ''}`;
+    if (!online) {
+      big.textContent = '—';
+      small.textContent = 'Tidak terhubung';
+      reason.textContent = 'Alat tidak mengirim data. Status baru tampil setelah alat terhubung.';
     } else {
-      small.textContent = mode === 'MANUAL' ? 'Manual' : 'Otomatis';
+      big.textContent = on == null ? '—' : on ? 'Nyala' : 'Mati';
+      if (isTec) {
+        small.textContent = mode === 'MANUAL'
+          ? `Manual${on ? ` · PWM ${fmtPct(v.tecPWM)}` : ''}`
+          : `Otomatis${on ? ` · PWM ${fmtPct(v.tecPWM)}` : ''}`;
+      } else {
+        small.textContent = mode === 'MANUAL' ? 'Manual' : 'Otomatis';
+      }
+      reason.textContent = isTec
+        ? tecReasonText(reasonCode, v.config)
+        : fanReasonText(reasonCode, v.config);
     }
 
-    reason.textContent = isTec
-      ? tecReasonText(reasonCode, store.config)
-      : fanReasonText(reasonCode, store.config);
-
-    const pressed = mode === 'AUTO' ? 'AUTO' : on ? 'ON' : 'OFF';
+    const pressed = !online ? null : mode === 'AUTO' ? 'AUTO' : on ? 'ON' : 'OFF';
     for (const [key, btn] of Object.entries(buttons)) {
       btn.setAttribute('aria-pressed', String(key === pressed));
       btn.disabled = !online || pending;
     }
 
     if (isTec) {
-      if (document.activeElement !== range) {
-        range.value = String(v.tecPower ?? 50);
+      const power = v.tecPower;
+      if (document.activeElement !== range && power != null) {
+        range.value = String(power);
         read.textContent = `${range.value}%`;
       }
+      if (power == null) read.textContent = '—';
       setFill(Number(range.value));
       range.disabled = !online || pending;
     }
@@ -154,7 +141,7 @@ export function createBatchCard({ onOpenControl } = {}) {
   const weightV = el('div', { class: 'v' }, '—');
   const waterV = el('div', { class: 'v' }, '—');
   const targetV = el('div', { class: 'v' }, '—');
-  const eta = el('span', { class: 'mono', style: 'font-size:12px;color:var(--ink-3)' }, 'ETA —');
+  const eta = el('span', { class: 'mono', style: 'font-size:11.5px;color:var(--ink-3)' }, 'ETA —');
   const foot = el('div', { class: 'row between' },
     el('span', { class: 'batch-sub' }, 'Perkiraan dari laju 10 menit terakhir'), eta);
 
@@ -172,11 +159,15 @@ export function createBatchCard({ onOpenControl } = {}) {
       el('div', { class: 'batch-fact' }, targetV, el('div', { class: 's' }, 'Target kering'))),
     foot);
 
+  const emptyTitle = el('div', { class: 'batch-name' }, 'Rak masih kosong');
+  const emptySub = el('div', { class: 'batch-sub' }, 'Belum ada ikan yang sedang dikeringkan.');
   const empty = el('div', { class: 'empty-mini' },
     icon('fish', 'art'),
-    el('div', { class: 'batch-name' }, 'Rak masih kosong'),
-    el('div', { class: 'batch-sub' }, 'Isi rak lewat panel lab di halaman Kontrol untuk mencoba alur pengeringan.'),
-    el('button', { class: 'btn small', type: 'button', onclick: onOpenControl }, icon('sliders'), 'Buka Kontrol'));
+    emptyTitle,
+    emptySub,
+    onOpenControl
+      ? el('button', { class: 'btn small', type: 'button', onclick: onOpenControl }, icon('sliders'), 'Buka Kontrol')
+      : null);
 
   const node = el('section', { class: 'card batch-card' },
     el('div', { class: 'card-head' }, el('h2', {}, 'Batch pengeringan')),
@@ -184,6 +175,15 @@ export function createBatchCard({ onOpenControl } = {}) {
 
   function update(v) {
     const b = v.batch;
+    if (!v.online) {
+      active.hidden = true;
+      empty.hidden = false;
+      emptyTitle.textContent = 'Alat tidak terhubung';
+      emptySub.textContent = 'Batch dan berat baru tampil setelah data alat masuk.';
+      return;
+    }
+    emptyTitle.textContent = 'Rak masih kosong';
+    emptySub.textContent = 'Belum ada ikan yang sedang dikeringkan.';
     if (!b) {
       active.hidden = true;
       empty.hidden = false;
@@ -196,7 +196,7 @@ export function createBatchCard({ onOpenControl } = {}) {
     const model = { ...b, targetWeight: target };
     const p = batchProgress(model, v.weight);
     const water = moistureNow(b.w0, b.kaAwal, v.weight);
-    const etaH = estimateEta(model, store.history);
+    const etaH = estimateEta(model, v.history);
 
     name.textContent = b.product || 'Batch pengeringan';
     sub.textContent = `Mulai ${fmtDayClock(b.startedAt)} · KA ${fmtNum(b.kaAwal, 0)}% → ${fmtNum(b.kaTarget, 0)}%`;
