@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#08110e" />
+  <meta name="description" content="BIO-CURE — panel kendali pengering ikan asin. Kipas dan TEC dikonfirmasi langsung oleh alat lewat MQTT." />
+  <title>BIO-CURE · Panel Pengering</title>
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#/beranda" aria-label="BIO-CURE, ke beranda">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 12c2.6-4.3 7.6-6 12-3.6L19 5.5v13l-4.5-2.9C10.1 18 5.1 16.3 2.5 12z" />
+            <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">BIO-CURE</span>
+          <span class="brand-sub">Panel pengering</span>
+        </span>
+      </a>
+
+      <nav class="rail-nav" id="rail-nav" aria-label="Navigasi utama"></nav>
+
+      <div class="rail-foot">
+        <div class="rail-device">
+          <div class="row between">
+            <span class="name" id="rail-name">BIO-CURE 01</span>
+            <span class="link-pill" id="rail-pill" data-state="connecting"><i></i></span>
+          </div>
+          <div class="meta" id="rail-meta">Menyambung ke broker…</div>
+          <span class="lab-badge">Lab lokal · MQTT</span>
+        </div>
+        <p class="meta" style="font-size:10.5px;line-height:1.5;color:var(--ink-3)">
+          Status aktuator hanya berubah setelah alat mengonfirmasi relay dan PWM.
+        </p>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="title-block">
+          <div class="eyebrow" id="page-eyebrow">Ringkasan</div>
+          <h1 id="page-title">Beranda</h1>
+        </div>
+        <div class="top-actions">
+          <span class="link-pill" id="link-pill" data-state="connecting" role="status">
+            <i></i><span class="label" id="link-label">Menyambung</span>
+          </span>
+          <button class="icon-btn" id="theme-btn" type="button" aria-label="Ganti tema" title="Ganti tema"></button>
+          <button class="icon-btn notif-btn" id="notif-btn" type="button" aria-label="Notifikasi" title="Notifikasi">
+            <span class="count" id="notif-count" hidden>0</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="view" id="view" tabindex="-1">
+        <noscript>
+          <div class="card">
+            <h2>JavaScript diperlukan</h2>
+            <p class="lead">Panel ini memakai MQTT di browser. Aktifkan JavaScript untuk memakai BIO-CURE.</p>
+          </div>
+        </noscript>
+      </main>
+    </div>
+  </div>
+
+  <nav class="tabbar" id="tabbar" aria-label="Navigasi bawah"></nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/mqtt.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+// web/js/pages/kontrol.js — kontrol besar + log balasan alat + panel lab.
+import { el } from '../ui.js';
+import { icon } from '../icons.js';
+import { deviceView, onChange, statusInfo, store } from '../store.js';
+import { commandLabel, friendlyError, setFan, setTec, simAction } from '../commands.js';
+import { createActuator } from '../components.js';
+import { fmtAgo, fmtClock, fmtLatency, fmtNum } from '../format.js';
+
+export const title = 'Kontrol';
+export const eyebrow = 'Aktuator';
+
+export function render(root) {
+  const notes = { fan: null, tec: null };
+  const pending = { fan: false, tec: false };
+  let labPending = false;
+
+  const intro = el('p', { class: 'page-intro' },
+    'Tombol di halaman ini mengirim perintah ke alat. ',
+    el('strong', {}, 'Status baru berubah setelah ESP32 membalas'),
+    ' bahwa relay atau PWM sudah diterapkan — bukan setelah tombol ditekan.');
+
+  const fan = createActuator({ kind: 'fan', onSet: (mode, state) => send('fan', mode, state) });
+  const tec = createActuator({
+    kind: 'tec',
+    onSet: (mode, state) => send('tec', mode, state),
+    onPower: (power) => {
+      const v = deviceView();
+      send('tec', v.tecMode, v.tec, power);
+    },
+  });
+  const actuators = el('div', { class: 'control-grid' }, fan.node, tec.node);
+
+  // ---------- pengaman ----------
+  const safetyBody = el('div', { class: 'safety-list' });
+  const safetyCard = el('section', { class: 'card' },
+    el('div', { class: 'card-head' }, el('h2', {}, 'Pengaman & sensor')),
+    safetyBody);
+
+  // ---------- log perintah ----------
+  const logBody = el('div', { class: 'cmd-log' });
+  const logCard = el('section', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('h2', {}, 'Log perintah'),
+      el('span', { class: 'pill plain' }, icon('link'), 'Ack alat')),
+    logBody);
+
+  // ---------- panel lab ----------
+  const labNote = el('div', { class: 'lab-note' }, 'Aksi lab hanya mengubah simulator, bukan alat fisik.');
+  const labGrid = el('div', { class: 'lab-grid' });
+  const labPanel = el('section', { class: 'card lab-panel' },
+    el('div', { class: 'lab-head' },
+      el('div', { class: 'ico' }, icon('flask')),
+      el('div', { class: 'grow' },
+        el('h2', {}, 'Panel lab'),
+        el('div', { class: 'batch-sub' }, 'Uji alur tanpa ESP32: sensor error, jaringan putus, mode malam, isi rak, dan suhu.')),
+    ),
+    labGrid,
+    labNote);
+
+  const lower = el('div', { class: 'dash-grid' },
+    el('div', { class: 'stack' }, safetyCard),
+    el('div', { class: 'stack' }, logCard));
+
+  root.append(intro, actuators, lower, labPanel);
+
+  // ---------- aksi aktuator ----------
+  function send(kind, mode, state, power = null) {
+    if (pending[kind]) return;
+    pending[kind] = true;
+    notes[kind] = {
+      busy: true,
+      tone: 'warn',
+      text: mode === 'AUTO' ? 'Mengirim perintah otomatis…' : `Mengirim perintah ${state ? 'nyala' : 'mati'}…`,
+    };
+    refresh();
+
+    const run = kind === 'fan' ? setFan(mode, state) : setTec(mode, state, power);
+    run
+      .then((ack) => {
+        notes[kind] = { tone: 'good', text: `Dikonfirmasi alat · ${fmtLatency(ack.latencyMs)}` };
+      })
+      .catch((err) => {
+        notes[kind] = {
+          tone: 'danger',
+          text: err.code === 'TIMEOUT' ? 'Alat tidak menjawab — status tidak diubah.' : 'Perintah gagal — status tidak diubah.',
+        };
+      })
+      .finally(() => {
+        pending[kind] = false;
+        const shown = notes[kind];
+        refresh();
+        setTimeout(() => {
+          if (notes[kind] === shown) {
+            notes[kind] = null;
+            refresh();
+          }
+        }, 4600);
+      });
+  }
+
+  // ---------- aksi lab ----------
+  function sendLab(action, extra, success) {
+    if (labPending) return;
+    labPending = true;
+    labNote.textContent = 'Mengirim aksi lab…';
+    refresh();
+    simAction(action, extra)
+      .then(() => { labNote.textContent = success; })
+      .catch((err) => { labNote.textContent = friendlyError(err); })
+      .finally(() => { labPending = false; refresh(); });
+  }
+
+  function labAction(label, getState, onClick, getOn = null) {
+    const stateEl = el('span', { class: 'state' }, getState(deviceView()));
+    const node = el('button', {
+      class: 'lab-action', type: 'button',
+      onclick: () => { if (!labPending) onClick(deviceView()); },
+    }, el('span', {}, label), stateEl);
+    return {
+      node, stateEl,
+      update(v) {
+        stateEl.textContent = getState(v);
+        node.dataset.on = String(Boolean(getOn?.(v)));
+        node.disabled = labPending;
+      },
+    };
+  }
+
+  const labSensor = labAction(
+    'Sensor suhu',
+    (v) => (v.sensorOk ? 'Normal' : 'Error'),
+    () => sendLab('sensorError', {}, 'Sensor suhu diubah. Kipas/TEC menyesuaikan pengaman.'),
+    (v) => !v.sensorOk);
+
+  const labNetwork = labAction(
+    'Jaringan alat',
+    (v) => (v.online ? 'Online' : 'Offline'),
+    () => sendLab('wifiDrop', {}, 'Jaringan simulator diubah.'),
+    (v) => !v.online);
+
+  const labNight = labAction(
+    'Mode malam',
+    (v) => (v.night ? 'Malam' : 'Siang'),
+    () => sendLab('forceNight', {}, 'Mode siang/malam simulator dibalik.'),
+    (v) => Boolean(v.night));
+
+  const labFish = labAction(
+    'Isi rak 3 kg',
+    (v) => (v.batch ? 'Ada ikan' : 'Kosong'),
+    (v) => {
+      if (v.batch) sendLab('fishOff', {}, 'Ikan diangkat dari rak simulator.');
+      else sendLab('fishOn', { weight: 3, kaAwal: 75, kaTarget: 40, product: 'Ikan Asin Teri' }, 'Ikan 3 kg dimasukkan ke rak simulator.');
+    },
+    (v) => Boolean(v.batch));
+
+  const labTempUp = labAction(
+    'Naikkan suhu',
+    (v) => (v.temperature == null ? '+5 °C' : `${fmtNum(Math.min(90, v.temperature + 5), 0)} °C`),
+    (v) => sendLab('setTemp', { value: Math.min(90, (v.temperature ?? 32) + 5) }, 'Suhu simulasi dinaikkan 5 °C.'),
+    () => false);
+
+  const labTempDown = labAction(
+    'Turunkan suhu',
+    (v) => (v.temperature == null ? '−5 °C' : `${fmtNum(Math.max(0, v.temperature - 5), 0)} °C`),
+    (v) => sendLab('setTemp', { value: Math.max(0, (v.temperature ?? 32) - 5) }, 'Suhu simulasi diturunkan 5 °C.'),
+    () => false);
+
+  labGrid.append(labSensor.node, labNetwork.node, labNight.node, labFish.node, labTempUp.node, labTempDown.node);
+
+  // ---------- render ----------
+  function refresh() {
+    const v = deviceView();
+    const st = statusInfo();
+    fan.update(v, notes.fan);
+    tec.update(v, notes.tec);
+
+    safetyBody.replaceChildren(
+      safetyRow(v.sensorOk ? 'thermo' : 'alert', v.sensorOk ? 'good' : 'danger',
+        v.sensorOk ? 'Sensor suhu normal' : 'Sensor suhu error',
+        v.sensorOk ? 'DHT22 terbaca oleh alat' : 'Kipas dipaksa nyala, TEC dimatikan'),
+      safetyRow(v.safety.fanForced ? 'alert' : 'fan', v.safety.fanForced ? 'warn' : 'good',
+        v.safety.fanForced ? 'Kipas dalam mode pengaman' : 'Kipas normal',
+        v.safety.fanForced ? v.safety.reason ?? 'Suhu atau sensor memicu pengaman' : 'Relay kipas mengikuti mode aktif'),
+      safetyRow(v.safety.tecLocked ? 'alert' : 'flame', v.safety.tecLocked ? 'danger' : 'good',
+        v.safety.tecLocked ? 'TEC dikunci pengaman' : 'TEC normal',
+        v.safety.tecLocked ? v.safety.reason ?? 'Suhu di atas batas aman' : 'PWM mengikuti mode dan suhu'),
+      safetyRow(v.night ? 'moon' : 'sun', v.night ? 'info' : 'warn',
+        v.night ? 'Mode malam' : 'Mode siang',
+        store.config?.tec?.nightOnly
+          ? (v.night ? 'TEC boleh menyala sesuai suhu' : 'TEC ditahan sampai jam malam')
+          : 'Pembatasan malam dimatikan'),
+      safetyRow(v.online ? 'wifi' : 'wifiOff', v.online ? 'good' : 'danger',
+        v.online ? 'Data alat mengalir' : 'Data alat terhenti',
+        v.online ? `${v.ssid ?? 'WiFi alat'} · ${v.rssi ?? '—'} dBm · ${fmtAgo(v.lastTelemetryAt)}` : st.detail));
+
+    renderLog();
+    for (const a of [labSensor, labNetwork, labNight, labFish, labTempUp, labTempDown]) a.update(v);
+  }
+
+  function safetyRow(iconName, tone, title, sub) {
+    return el('div', { class: 'safety-row' },
+      el('div', { class: 'activity-dot', 'data-tone': tone }, icon(iconName)),
+      el('div', { class: 'body' },
+        el('div', { class: 'title' }, title),
+        el('div', { class: 'sub' }, sub)));
+  }
+
+  function renderLog() {
+    const rows = store.commands.filter((c) => !c.silent).slice(0, 8);
+    if (!rows.length) {
+      logBody.replaceChildren(el('div', { class: 'empty-mini' },
+        el('div', { class: 'batch-sub' }, 'Belum ada perintah. Tekan Nyala/Mati pada kipas atau TEC.')));
+      return;
+    }
+    logBody.replaceChildren(...rows.map((c) => {
+      const status = c.status === 'ok' ? 'Diterapkan' : c.status === 'sent' ? 'Menunggu balasan' : c.status === 'timeout' ? 'Timeout' : 'Ditolak';
+      const latency = c.ack?.latencyMs != null ? fmtLatency(c.ack.latencyMs) : c.status === 'sent' ? '…' : '—';
+      return el('div', { class: 'cmd-row' },
+        el('span', { class: 'cmd-state', 'data-s': c.status }),
+        el('div', { class: 'cmd-body' },
+          el('div', { class: 'cmd-title' }, commandLabel(c.type, c.payload)),
+          el('div', { class: 'cmd-sub' }, `${status}${c.ack?.error ? ` · ${c.ack.error}` : ''} · ${fmtClock(c.issuedAt)}`)),
+        el('span', { class: 'cmd-lat' }, latency));
+    }));
+  }
+
+  refresh();
+  const off = onChange(refresh);
+  return () => off();
+}

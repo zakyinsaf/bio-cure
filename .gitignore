@@ -14,6 +14,7 @@ firmware/BIO-CURE/BIO-CURE-2.ino
 .vscode/
 
 node_modules/
+.local/
 .DS_Store
 Thumbs.db
 desktop.ini

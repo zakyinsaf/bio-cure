@@ -1,0 +1,18 @@
+{
+  "name": "bio-cure",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BIO-CURE — inkubator pengering ikan asin. Lab lokal MQTT + web baru.",
+  "scripts": {
+    "lab": "node tools/local-lab.mjs",
+    "lab:reset": "node tools/local-lab.mjs --reset",
+    "serve:web": "node tools/serve.mjs web 5600",
+    "simulate:tb": "node tools/simulate-device.mjs"
+  },
+  "dependencies": {
+    "aedes": "^1.2.0",
+    "mqtt": "^5.17.0",
+    "ws": "^8.23.1"
+  }
+}
