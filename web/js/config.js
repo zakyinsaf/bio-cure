@@ -1,25 +1,22 @@
-// web/js/config.js — alamat broker + topik MQTT untuk banyak perangkat.
-// Di lab lokal, web dan broker berada di origin yang sama.
+// web/js/config.js — alamat ThingsBoard + alat bawaan untuk panel BIO-CURE v2.
+// Panel ini berbicara langsung ke ThingsBoard Cloud lewat REST, sama seperti
+// aplikasi `app/` (firmware V2.1). Tidak ada broker MQTT di browser.
 const params = new URLSearchParams(location.search);
 
-const wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
-export const MQTT_URL = params.get('broker') || `${wsProto}://${location.host}/mqtt`;
+export const TB_URL = (params.get('tb') || 'https://thingsboard.cloud').replace(/\/+$/, '');
 
-export const DEVICE_PREFIX = 'biocure/v1';
-
-// Topik untuk satu perangkat.
-export const topicFor = (deviceId, name) => `${DEVICE_PREFIX}/${deviceId}/${name}`;
-
-// Topik langganan untuk semua perangkat (wildcard +).
-export const topicWildcard = (name) => `${DEVICE_PREFIX}/+/${name}`;
+// Dipakai hanya bila akun tidak boleh/ tidak bisa mendaftar perangkat lewat REST.
+// Sama dengan DEVICE_ID di app/js/config.js.
+export const DEFAULT_DEVICE_IDS = ['00d86960-e516-11f1-8e11-2108febb02be'];
 
 export const IS_LOCAL = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
-
-// Nama tampilan dari deviceId: biocure-01 → BIO-CURE 01.
-export function deviceLabel(id) {
-  const text = String(id ?? '').trim();
-  if (!text) return 'Alat';
-  const m = /^biocure[-_]?(\d+)$/i.exec(text);
+// Nama tampilan: pakai nama perangkat ThingsBoard; bila kosong, rapikan ID.
+export function deviceLabel(id, name = '') {
+  const text = String(name ?? '').trim();
+  if (text) return text;
+  const raw = String(id ?? '').trim();
+  if (!raw) return 'Alat';
+  const m = /bio[-_ ]?cure[-_ ]?(\d+)/i.exec(raw);
   if (m) return `BIO-CURE ${m[1].padStart(2, '0')}`;
-  return text;
+  return `BIO-CURE ${raw.slice(0, 8)}`;
 }

@@ -1,6 +1,8 @@
 # Lab lokal BIO-CURE
 
-Tahap ini membuat web baru dan perangkat tiruan yang berjalan di satu komputer. Tujuannya agar tampilan, alur kontrol kipas/TEC, konfirmasi ack, dan pengaturan bisa dinilai sebelum ESP32 asli dan Supabase tersedia.
+> **Catatan:** panel `web/` sekarang memakai **ThingsBoard v2**, bukan MQTT lab. Lihat [web-thingsboard.md](web-thingsboard.md). Lab ini tetap tersimpan sebagai referensi tampilan/simulasi lokal dan tidak dipakai oleh panel produksi.
+
+Tahap ini membuat web baru dan perangkat tiruan yang berjalan di satu komputer. Tujuannya agar tampilan, alur kontrol kipas/TEC, konfirmasi ack, dan pengaturan bisa dinilai sebelum ESP32 asli tersedia.
 
 Aplikasi ThingsBoard lama di `app/` tidak diubah dan tetap bisa dipakai.
 

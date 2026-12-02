@@ -21,16 +21,18 @@ export function batchProgress(batch, weight) {
 
 // Perkiraan sederhana dari laju 10 menit terakhir. Untuk lab yang dipercepat,
 // angka ini adalah perkiraan waktu nyata, bukan jam simulasi.
+const ms = (v) => (typeof v === 'number' ? v : Date.parse(v));
+
 export function estimateEta(batch, history) {
   if (!batch || !history?.length) return null;
   const now = Date.now();
   const since = Math.max(now - 10 * 60e3, Number(batch.startedAt) || 0);
-  const win = history.filter((p) => p.ts >= since && Number.isFinite(p.w));
-  if (win.length < 6 || win.at(-1).ts - win[0].ts < 30e3) return null;
-  const t0 = win[0].ts;
+  const win = history.filter((p) => ms(p.ts) >= since && Number.isFinite(p.w));
+  if (win.length < 6 || ms(win.at(-1).ts) - ms(win[0].ts) < 30e3) return null;
+  const t0 = ms(win[0].ts);
   let sx = 0, sy = 0, sxx = 0, sxy = 0;
   for (const p of win) {
-    const x = (p.ts - t0) / 3.6e6;
+    const x = (ms(p.ts) - t0) / 3.6e6;
     sx += x; sy += p.w; sxx += x * x; sxy += x * p.w;
   }
   const n = win.length, den = n * sxx - sx * sx;

@@ -1,7 +1,7 @@
-// web/js/pages/riwayat.js — riwayat sesi live + grafik. Tanpa data contoh.
+// web/js/pages/riwayat.js — riwayat batch dari ThingsBoard + grafik.
 import { el } from '../ui.js';
 import { icon } from '../icons.js';
-import { deviceView, onChange } from '../store.js';
+import { deviceView, onChange, loadBatchHistory } from '../store.js';
 import { lineChart } from '../chart.js';
 import { emptyState } from '../components.js';
 import { fmtClock, fmtDate, fmtDuration, fmtFullDate, fmtKg, fmtNum } from '../format.js';
@@ -15,80 +15,105 @@ const METRICS = {
   rh: { label: 'Kelembapan', key: 'rh', color: 'var(--info)', unit: '%', digits: 0 },
 };
 
+const STATUS = {
+  running: { label: 'Berjalan', icon: 'play', tone: 'accent' },
+  done: { label: 'Selesai', icon: 'checkCircle', tone: 'good' },
+  cancelled: { label: 'Dibatalkan', icon: 'alert', tone: 'neutral' },
+  planned: { label: 'Antre', icon: 'list', tone: 'neutral' },
+};
+
 export function render(root) {
   let metric = 'w';
+  let selectedId = null;
   let listKey = '';
   let detailKey = '';
   let chartKey = '';
   let refs = null;
+  let loadingKey = null;
+  const cache = new Map();
 
   const intro = el('p', { class: 'page-intro' },
-    'Sesi pengeringan yang sedang berjalan tampil langsung dari alat. ',
-    el('strong', {}, 'Riwayat tersimpan akan muncul setelah penyimpanan disambungkan'),
-    ' — panel ini tidak memakai data contoh.');
+    'Batch disimpan di atribut server ThingsBoard. Sesi yang sedang berjalan tampil langsung; ',
+    el('strong', {}, 'grafik batch selesai dimuat dari riwayat telemetri alat'),
+    '.');
 
   const list = el('div', { class: 'history-list' });
   const listCard = el('section', { class: 'card' },
     el('div', { class: 'card-head' },
       el('h2', {}, 'Sesi pengeringan'),
-      el('span', { class: 'pill plain' }, icon('list'), 'Live')),
+      el('span', { class: 'pill plain' }, icon('list'), 'ThingsBoard')),
     list);
 
   const detail = el('div', { class: 'card' });
   const layout = el('div', { class: 'history-layout' }, listCard, detail);
   root.append(intro, layout);
 
-  function liveEntry(v) {
-    if (!v.online || !v.batch) return null;
-    const target = Number(v.batch.targetWeight) || (v.batch.w0 * (1 - v.batch.kaAwal / 100)) / (1 - v.batch.kaTarget / 100);
-    return {
-      id: 'live',
-      key: `live|${v.batch.id}|${v.batch.product}|${v.batch.startedAt}`,
-      product: v.batch.product || 'Batch pengeringan',
-      status: v.targetReached ? 'done' : 'active',
-      w0: v.batch.w0,
-      target,
-      kaAwal: v.batch.kaAwal,
-      kaTarget: v.batch.kaTarget,
-      startedAt: v.batch.startedAt,
-    };
+  function entries(v) {
+    const list = [...(v.batches ?? [])];
+    if (v.batch && !list.some((b) => b.id === v.batch.id)) list.push(v.batch);
+    return list
+      .filter((b) => b && b.id != null)
+      .sort((a, b) => {
+        const ar = a.status === 'running' ? 0 : 1;
+        const br = b.status === 'running' ? 0 : 1;
+        return ar - br || (b.startedAt ?? 0) - (a.startedAt ?? 0);
+      });
+  }
+
+  function selected(v, list) {
+    return list.find((b) => String(b.id) === String(selectedId))
+      ?? list.find((b) => b.status === 'running')
+      ?? list[0]
+      ?? null;
   }
 
   function rowsFor(entry, v) {
-    return (v.history ?? [])
-      .filter((h) => h.ts >= entry.startedAt)
-      .map((h) => ({ ts: new Date(h.ts).toISOString(), w: h.w, t: h.t, rh: h.rh }));
+    if (!entry) return [];
+    if (entry.status === 'running') {
+      const start = entry.startedAt ?? 0;
+      return (v.history ?? []).filter((h) => Date.parse(h.ts) >= start);
+    }
+    return cache.get(String(entry.id)) ?? [];
   }
 
-  function renderList(v, entry) {
-    const key = entry ? entry.key : 'none';
+  function renderList(v, items, active) {
+    const key = `${v.id}|${items.map((b) => `${b.id}:${b.status}`).join(',')}|${active?.id ?? ''}`;
     if (key === listKey) return;
     listKey = key;
     list.replaceChildren();
 
-    if (!entry) {
+    if (!items.length) {
       list.append(el('div', { class: 'empty-mini' },
         icon('history', 'art'),
         el('div', { class: 'batch-name' }, 'Belum ada sesi'),
-        el('div', { class: 'batch-sub' }, 'Sesi muncul saat alat mulai mengeringkan ikan.')));
+        el('div', { class: 'batch-sub' }, v.online
+          ? 'Sesi muncul setelah batch dibuat dan dijalankan dari ThingsBoard.'
+          : 'Sambungkan alat untuk memuat daftar sesi.')));
       return;
     }
-    list.append(rowFor(entry, v));
+
+    for (const entry of items) {
+      const meta = STATUS[entry.status] ?? STATUS.planned;
+      const isActive = String(entry.id) === String(active?.id);
+      list.append(el('button', {
+        class: 'history-row', type: 'button', 'aria-current': String(isActive),
+        onclick: () => { selectedId = entry.id; listKey = ''; detailKey = ''; refresh(); },
+      },
+        el('div', { class: 'ico', 'data-tone': meta.tone }, icon(meta.icon)),
+        el('div', { class: 'body' },
+          el('div', { class: 'title' }, entry.product),
+          el('div', { class: 'sub' },
+            `${entry.startedAt ? fmtDate(entry.startedAt) : 'Belum mulai'} · ${meta.label}`
+            + (entry.w0 != null ? ` · awal ${fmtKg(entry.w0, 2)}` : ''))),
+        icon('chevron')));
+    }
   }
 
-  function rowFor(entry, v) {
-    const done = entry.status === 'done';
-    return el('div', {
-      class: 'history-row', 'aria-current': 'true',
-    },
-      el('div', { class: 'ico', 'data-tone': done ? 'good' : 'accent' }, icon(done ? 'checkCircle' : 'play')),
-      el('div', { class: 'body' },
-        el('div', { class: 'title' }, entry.product),
-        el('div', { class: 'sub' }, `${fmtDate(entry.startedAt)} · ${done ? 'target tercapai' : 'berjalan'} · berat ${fmtKg(v.weight, 2)}`)),
-      icon('dot'));
+  function fact(label, valueEl) {
+    return el('div', { class: 'detail-fact' }, el('div', { class: 'k' }, label), valueEl);
   }
 
-  function buildDetail(entry, v) {
+  function buildDetail(v, entry) {
     const titleEl = el('div', { class: 'detail-title' }, entry.product);
     const subEl = el('div', { class: 'detail-sub' });
     const pill = el('span', { class: 'pill', 'data-tone': 'accent' });
@@ -123,68 +148,87 @@ export function render(root) {
       el('div', { class: 'chart-toolbar' },
         el('div', {},
           el('div', { class: 'section-title', style: 'font-size:14.5px' }, 'Grafik sensor'),
-          el('div', { class: 'batch-sub' }, 'Suhu, kelembapan, dan berat selama batch berjalan')),
+          el('div', { class: 'batch-sub' }, entry.status === 'running'
+            ? 'Data live selama batch berjalan'
+            : 'Data telemetri tersimpan di ThingsBoard')),
         seg),
       chartBox);
 
     const note = el('div', { class: 'wifi-help' },
-      'Data grafik dikumpulkan dari telemetri live alat selama panel ini terbuka.');
+      entry.status === 'running'
+        ? 'Grafik diperbarui dari telemetri live alat.'
+        : 'Grafik batch selesai dimuat dari riwayat telemetri ThingsBoard.');
     const node = el('div', { class: 'stack' }, head, facts, chartCard, note);
     detail.replaceChildren(node);
-    detailKey = entry.key;
+    detailKey = String(entry.id);
 
-    return { titleEl, subEl, pill, f0, f1, f2, f3, chartBox, metricButtons, entryKey: entry.key };
-  }
-
-  function fact(label, valueEl) {
-    return el('div', { class: 'detail-fact' }, el('div', { class: 'k' }, label), valueEl);
+    return { titleEl, subEl, pill, f0, f1, f2, f3, chartBox, metricButtons, entryKey: String(entry.id) };
   }
 
   function updateChart(entry, v) {
     const rows = rowsFor(entry, v);
     const m = METRICS[metric];
-    const key = `${entry.key}|${metric}|${rows.length}|${rows.at(-1)?.ts ?? ''}|${entry.target}`;
+    const key = `${entry.id}|${metric}|${rows.length}|${rows.at(-1)?.ts ?? ''}|${entry.targetWeight}`;
     if (key === chartKey) return;
     chartKey = key;
     refs?.chartBox.replaceChildren(lineChart(rows, {
       key: m.key, color: m.color, unit: m.unit, digits: m.digits,
-      target: metric === 'w' ? entry.target : null,
+      target: metric === 'w' ? entry.targetWeight : null,
       label: m.label, height: 230,
     }));
   }
 
+  function maybeLoadHistory(v, entry) {
+    if (!entry || entry.status === 'running' || entry.status === 'planned') return;
+    const key = String(entry.id);
+    if (cache.has(key) || loadingKey === key) return;
+    loadingKey = key;
+    loadBatchHistory(v.id, entry)
+      .then((rows) => { cache.set(key, rows); })
+      .catch(() => { cache.set(key, []); })
+      .finally(() => { loadingKey = null; detailKey = ''; refresh(); });
+  }
+
   function refresh() {
     const v = deviceView();
-    const entry = liveEntry(v);
-    renderList(v, entry);
+    const items = entries(v);
+    const entry = selected(v, items);
+    if (entry && String(entry.id) !== String(selectedId)) selectedId = entry.id;
+
+    renderList(v, items, entry);
+    maybeLoadHistory(v, entry);
 
     if (!entry) {
       detail.replaceChildren(emptyState(
         v.online ? 'history' : 'wifiOff',
-        v.online ? 'Belum ada sesi berjalan' : 'Alat tidak terhubung',
+        v.online ? 'Belum ada sesi' : 'Alat tidak terhubung',
         v.online
-          ? 'Saat alat mulai mengeringkan ikan, sesi dan grafiknya akan tampil di sini secara langsung.'
-          : 'Riwayat live baru tampil setelah alat mengirim data ke broker MQTT.'));
+          ? 'Sesi pengeringan dari ThingsBoard akan tampil di sini.'
+          : 'Riwayat dimuat setelah alat terhubung ke ThingsBoard.'));
       detailKey = '';
       refs = null;
       return;
     }
 
-    if (!refs || refs.entryKey !== entry.key || detailKey !== entry.key) {
-      refs = buildDetail(entry, v);
+    if (!refs || refs.entryKey !== String(entry.id) || detailKey !== String(entry.id)) {
+      refs = buildDetail(v, entry);
     }
 
-    const duration = Math.max(0, Date.now() - entry.startedAt) / 3600e3;
-    const done = Boolean(v.targetReached);
+    const duration = entry.startedAt ? Math.max(0, (entry.endedAt ?? Date.now()) - entry.startedAt) / 3600e3 : null;
+    const meta = STATUS[entry.status] ?? STATUS.planned;
+    const done = entry.status === 'done' || (entry.status === 'running' && v.targetReached);
 
-    refs.subEl.textContent = `${fmtFullDate(entry.startedAt)} · ${done ? 'target tercapai' : 'sedang berjalan'}`;
-    refs.pill.dataset.tone = done ? 'good' : 'accent';
-    refs.pill.replaceChildren(icon(done ? 'checkCircle' : 'play'), done ? 'Target tercapai' : 'Berjalan');
+    refs.subEl.textContent = entry.startedAt
+      ? `${fmtFullDate(entry.startedAt)} · ${done ? 'target tercapai' : meta.label.toLowerCase()}`
+      : 'Batch belum dimulai';
+    refs.pill.dataset.tone = entry.status === 'running' && !done ? 'accent' : meta.tone;
+    refs.pill.replaceChildren(icon(done ? 'checkCircle' : meta.icon), done ? 'Target tercapai' : meta.label);
 
-    refs.f0.textContent = fmtKg(entry.w0, 2);
-    refs.f1.textContent = fmtKg(entry.target, 2);
-    refs.f2.textContent = `${fmtNum(entry.kaAwal, 0)}% → ${fmtNum(entry.kaTarget, 0)}%`;
-    refs.f3.textContent = fmtDuration(duration);
+    refs.f0.textContent = entry.w0 != null ? fmtKg(entry.w0, 2) : '—';
+    refs.f1.textContent = entry.targetWeight != null ? fmtKg(entry.targetWeight, 2) : '—';
+    refs.f2.textContent = entry.kaAwal != null && entry.kaTarget != null
+      ? `${fmtNum(entry.kaAwal, 0)}% → ${fmtNum(entry.kaTarget, 0)}%` : '—';
+    refs.f3.textContent = duration == null ? '—' : fmtDuration(duration);
 
     for (const [k, b] of Object.entries(refs.metricButtons)) b.setAttribute('aria-pressed', String(k === metric));
     updateChart(entry, v);
@@ -192,5 +236,6 @@ export function render(root) {
 
   refresh();
   const off = onChange(refresh);
-  return () => off();
+  const tick = setInterval(() => { chartKey = ''; refresh(); }, 30000);
+  return () => { off(); clearInterval(tick); };
 }

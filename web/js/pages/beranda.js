@@ -1,10 +1,10 @@
 // web/js/pages/beranda.js — ringkasan alat + kontrol cepat kipas/TEC.
-import { el } from '../ui.js';
+import { el, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
-import { deviceView, onChange, statusInfo } from '../store.js';
-import { fmtDayClock, fmtDuration, fmtKg, fmtLatency, fmtNum, fmtPct, greeting } from '../format.js';
+import { deviceView, onChange, statusInfo, refreshMeta } from '../store.js';
+import { fmtDayClock, fmtKg, fmtLatency, fmtNum } from '../format.js';
 import { createActuator, createBatchCard } from '../components.js';
-import { setFan, setTec } from '../commands.js';
+import { setFan, setTec, tare } from '../commands.js';
 import { IS_LOCAL } from '../config.js';
 
 export const title = 'Beranda';
@@ -13,21 +13,27 @@ export const eyebrow = 'Ringkasan';
 export function render(root) {
   const notes = { fan: null, tec: null };
   const pending = { fan: false, tec: false };
+  let zeroing = false;
 
   // ---------- hero ----------
   const heroPill = el('span', { class: 'pill', 'data-tone': 'neutral' }, icon('dot'), 'Menunggu');
   const heroStatus = el('div', { class: 'hero-status' },
     heroPill,
-    IS_LOCAL ? el('span', { class: 'pill plain' }, icon('flask'), 'Lab lokal') : null);
+    IS_LOCAL ? el('span', { class: 'pill plain' }, icon('cpu'), 'ThingsBoard lokal') : null);
   const heroName = el('h2', { class: 'hero-name' }, 'BIO-CURE');
   const heroSub = el('p', { class: 'hero-sub' }, 'Menunggu data dari alat…');
   const factWeight = el('div', { class: 'v' }, '—');
   const factTarget = el('div', { class: 'v' }, '—');
-  const factUptime = el('div', { class: 'v' }, '—');
+  const factSignal = el('div', { class: 'v' }, '—');
+  const weightTare = el('button', {
+    class: 'link-btn', type: 'button', hidden: true,
+    title: 'Letakkan alas kosong lalu nol-kan timbangan',
+    onclick: zeroScale,
+  }, 'Nol-kan');
   const heroFacts = el('div', { class: 'hero-facts' },
-    el('div', { class: 'hero-fact' }, factWeight, el('div', { class: 's' }, 'Berat rak')),
+    el('div', { class: 'hero-fact' }, factWeight, el('div', { class: 's' }, 'Berat rak'), weightTare),
     el('div', { class: 'hero-fact' }, factTarget, el('div', { class: 's' }, 'Target kering')),
-    el('div', { class: 'hero-fact' }, factUptime, el('div', { class: 's' }, 'Uptime alat')));
+    el('div', { class: 'hero-fact' }, factSignal, el('div', { class: 's' }, 'Sinyal alat')));
 
   const dialValue = el('div', { class: 'dial-value' }, '—');
   const dialLabel = el('div', { class: 'dial-label' }, 'Suhu ruang');
@@ -41,9 +47,17 @@ export function render(root) {
   // ---------- strip status ringkas ----------
   const strip = el('div', { class: 'status-strip' });
 
-  // ---------- banner pengaman ----------
+  // ---------- banner pengaman / timbangan ----------
   const safetyBanner = el('div', { class: 'safety-banner' });
   safetyBanner.hidden = true;
+  const scaleHint = el('div', { class: 'wifi-help' },
+    icon('scale'),
+    el('span', {},
+      el('strong', {}, 'Timbangan belum dikalibrasi. '),
+      'Letakkan alas/tatakan kosong lalu tekan Nol-kan, atau ',
+      el('a', { href: '#/pengaturan' }, 'buka panduan kalibrasi'),
+      '.'));
+  scaleHint.hidden = true;
 
   // ---------- aktuator ----------
   const fan = createActuator({ kind: 'fan', onSet: (mode, state) => send('fan', mode, state) });
@@ -60,7 +74,23 @@ export function render(root) {
   // ---------- batch ----------
   const batch = createBatchCard({ onOpenControl: () => { location.hash = '#/kontrol'; } });
 
-  root.append(hero, strip, safetyBanner, actuators, batch.node);
+  root.append(hero, strip, safetyBanner, scaleHint, actuators, batch.node);
+
+  async function zeroScale() {
+    if (zeroing) return;
+    const ok = await confirmDialog(
+      'Letakkan alas/tatakan kosong di atas timbangan, lalu nol-kan. Angkat semua ikan dan beban lain terlebih dahulu. Lanjutkan?',
+      { ok: 'Nol-kan' },
+    );
+    if (!ok) return;
+    zeroing = true;
+    try {
+      await tare();
+      await refreshMeta();
+    } catch { /* pesan sudah tampil */ } finally {
+      zeroing = false;
+    }
+  }
 
   function send(kind, mode, state, power = null) {
     if (pending[kind]) return;
@@ -75,7 +105,9 @@ export function render(root) {
     const run = kind === 'fan' ? setFan(mode, state) : setTec(mode, state, power);
     run
       .then((ack) => {
-        notes[kind] = { tone: 'good', text: `Dikonfirmasi alat · ${fmtLatency(ack.latencyMs)}` };
+        notes[kind] = ack.confirmed
+          ? { tone: 'good', text: `Dikonfirmasi alat · ${fmtLatency(ack.latencyMs)}` }
+          : { tone: 'warn', text: 'Terkirim · menunggu konfirmasi alat' };
       })
       .catch((err) => {
         notes[kind] = {
@@ -110,20 +142,19 @@ export function render(root) {
     heroPill.replaceChildren(icon('dot'), st.label);
 
     const b = v.batch;
-    const target = b ? (Number(b.targetWeight) || (b.w0 * (1 - b.kaAwal / 100)) / (1 - b.kaTarget / 100)) : null;
-    const progress = b && v.weight != null && target
-      ? Math.max(0, Math.min(1, (b.w0 - v.weight) / (b.w0 - target)))
-      : 0;
+    const target = b?.targetWeight ?? null;
 
     heroName.textContent = b && v.online ? b.product : (v.id ? v.name : 'BIO-CURE');
     heroSub.textContent = b && v.online
       ? `Batch #${b.id} · mulai ${fmtDayClock(b.startedAt)} · ${v.targetReached ? 'target sudah tercapai' : 'sedang mengering'}`
       : v.online
-        ? `${greeting()}. Rak kosong.`
+        ? `${greeting()}. ${v.weight != null ? `Timbangan ${fmtKg(v.weight, 2)}.` : 'Alat siap.'}`
         : st.detail;
     factWeight.textContent = v.online && v.weight != null ? fmtKg(v.weight, 2) : '—';
     factTarget.textContent = v.online && target ? fmtKg(target, 2) : '—';
-    factUptime.textContent = v.online && v.uptime != null ? fmtDuration(v.uptime / 3600) : '—';
+    factSignal.textContent = v.online && v.rssi != null ? `${v.rssi} dBm` : '—';
+    weightTare.hidden = !(v.online && !b) || zeroing;
+    weightTare.disabled = zeroing;
 
     const temp = v.online ? v.temperature : null;
     const tempSafe = v.config?.fan?.tempSafe ?? 65;
@@ -160,6 +191,8 @@ export function render(root) {
       safetyBanner.hidden = true;
     }
 
+    scaleHint.hidden = !(v.online && v.scaleCalibrated === false && !b);
+
     fan.update(v, notes.fan);
     tec.update(v, notes.tec);
     batch.update(v);
@@ -168,4 +201,14 @@ export function render(root) {
   refresh();
   const off = onChange(refresh);
   return () => off();
+}
+
+function greeting() {
+  const h = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', hour: 'numeric', hourCycle: 'h23',
+  }).format(Date.now()));
+  if (h >= 4 && h < 11) return 'Selamat pagi';
+  if (h >= 11 && h < 15) return 'Selamat siang';
+  if (h >= 15 && h < 18) return 'Selamat sore';
+  return 'Selamat malam';
 }

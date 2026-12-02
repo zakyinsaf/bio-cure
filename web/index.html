@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#1e1e2e" />
-  <meta name="description" content="BIO-CURE — panel kendali pengering ikan asin. Kipas dan TEC dikonfirmasi langsung oleh alat lewat MQTT." />
+  <meta name="description" content="BIO-CURE — panel kendali pengering ikan asin. Data dan perintah dikirim ke alat BIO-CURE v2 lewat ThingsBoard." />
   <title>BIO-CURE · Panel Pengering</title>
   <script>
     // Terapkan tema tersimpan sebelum halaman digambar agar tidak berkedip.
@@ -21,7 +21,9 @@
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/app.css" />
 </head>
-<body>
+<body data-auth="out">
+  <div id="auth-gate" class="auth-gate" hidden></div>
+
   <div class="shell">
     <aside class="rail">
       <a class="brand" href="#/beranda" aria-label="BIO-CURE, ke beranda">
@@ -45,11 +47,11 @@
             <span class="name" id="rail-name">Menunggu alat</span>
             <span class="device-dot" id="rail-dot" data-state="connecting"></span>
           </div>
-          <div class="meta" id="rail-meta">Menyambung ke broker…</div>
-          <span class="lab-badge" id="rail-badge">MQTT</span>
+          <div class="meta" id="rail-meta">Menyambung ke ThingsBoard…</div>
+          <span class="lab-badge" id="rail-badge">ThingsBoard</span>
         </div>
         <p class="rail-note">
-          Status aktuator hanya berubah setelah alat mengonfirmasi relay dan PWM.
+          Status aktuator mengikuti data dan balasan alat dari ThingsBoard.
         </p>
       </div>
     </aside>
@@ -81,7 +83,7 @@
         <noscript>
           <div class="card">
             <h2>JavaScript diperlukan</h2>
-            <p class="lead">Panel ini memakai MQTT di browser. Aktifkan JavaScript untuk memakai BIO-CURE.</p>
+            <p class="lead">Panel ini memakai ThingsBoard di browser. Aktifkan JavaScript untuk memakai BIO-CURE.</p>
           </div>
         </noscript>
       </main>
@@ -91,7 +93,6 @@
   <nav class="tabbar" id="tabbar" aria-label="Navigasi bawah"></nav>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="vendor/mqtt.min.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

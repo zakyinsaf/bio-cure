@@ -1,10 +1,11 @@
-// web/js/pages/pengaturan.js — ambang batas, info perangkat, dan tema.
-import { el, toast } from '../ui.js';
+// web/js/pages/pengaturan.js — ambang batas, kalibrasi timbangan, info alat, tema.
+import { el, toast, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
-import { deviceView, onChange, statusInfo } from '../store.js';
-import { runCommand, friendlyError } from '../commands.js';
-import { fmtAgo, fmtDuration, fmtLatency } from '../format.js';
-import { MQTT_URL } from '../config.js';
+import { deviceView, onChange, statusInfo, refreshMeta } from '../store.js';
+import { setConfig, tare, calibrate, friendlyError } from '../commands.js';
+import { currentUser, logout } from '../tb.js';
+import { fmtAgo, fmtKg, fmtLatency } from '../format.js';
+import { TB_URL } from '../config.js';
 import { THEMES, getTheme, setTheme, onTheme } from '../theme.js';
 
 export const title = 'Pengaturan';
@@ -13,6 +14,7 @@ export const eyebrow = 'Konfigurasi';
 export function render(root) {
   let dirty = false;
   let busy = false;
+  let calBusy = false;
   let lastVersion = null;
   let lastDevice = null;
 
@@ -23,9 +25,9 @@ export function render(root) {
     icon('refresh'), 'Muat dari alat');
 
   const intro = el('p', { class: 'page-intro' },
-    'Pengaturan dikirim sebagai perintah MQTT. ',
-    el('strong', {}, 'Alat harus membalas ack'),
-    ' sebelum panel menganggap konfigurasi tersimpan di perangkat.');
+    'Pengaturan dikirim ke alat lewat atribut shared ThingsBoard. Panel menunggu ',
+    el('strong', {}, 'appliedConfigVersion'),
+    ' dari alat sebelum menandai pengaturan sudah diterima.');
 
   // ---------- field helper ----------
   function field({ id, label, hint, type = 'number', min, max, step = '1' }) {
@@ -55,10 +57,10 @@ export function render(root) {
     humidityMinTemp: field({ id: 'fan-humidity-min-temp', label: 'Suhu minimum buang lembap (°C)', hint: 'Di bawah suhu ini, udara lembap tidak dibuang agar ruang tetap hangat.', min: 0, max: 80 }),
     tempOn: field({ id: 'fan-temp-on', label: 'Suhu kipas nyala (°C)', hint: 'Kipas menyala untuk membuang panas.', min: 0, max: 90 }),
     tempOff: field({ id: 'fan-temp-off', label: 'Suhu kipas mati (°C)', hint: 'Harus lebih rendah dari suhu nyala.', min: 0, max: 90 }),
-    tempSafe: field({ id: 'fan-temp-safe', label: 'Batas aman (°C)', hint: 'Kipas dipaksa nyala dan TEC dikunci di atas nilai ini.', min: 0, max: 90 }),
+    tempSafe: field({ id: 'fan-temp-safe', label: 'Batas aman (°C)', hint: 'Kipas dipaksa nyala dan TEC dikunci di atas nilai ini. Maksimal 70 °C.', min: 0, max: 70 }),
     power: field({ id: 'tec-power', label: 'Daya TEC (%)', hint: 'PWM pemanas saat mode manual atau otomatis.', min: 0, max: 100 }),
-    tecTempOn: field({ id: 'tec-temp-on', label: 'TEC nyala di bawah (°C)', min: 0, max: 90 }),
-    tecTempOff: field({ id: 'tec-temp-off', label: 'TEC mati di atas (°C)', hint: 'Harus lebih tinggi dari suhu nyala TEC.', min: 0, max: 90 }),
+    tecTempOn: field({ id: 'tec-temp-on', label: 'TEC nyala di bawah (°C)', min: 0, max: 70 }),
+    tecTempOff: field({ id: 'tec-temp-off', label: 'TEC mati di atas (°C)', hint: 'Harus lebih tinggi dari suhu nyala TEC.', min: 0, max: 70 }),
     nightStart: field({ id: 'tec-night-start', label: 'Jam malam mulai', type: 'time' }),
     nightEnd: field({ id: 'tec-night-end', label: 'Jam malam selesai', type: 'time' }),
   };
@@ -73,7 +75,7 @@ export function render(root) {
     el('div', { class: 'field-grid' },
       f.humidityOn.node, f.humidityOff.node, f.humidityMinTemp.node,
       f.tempOn.node, f.tempOff.node, f.tempSafe.node),
-    el('div', { class: 'wifi-help' }, 'Urutan aman: suhu kipas mati < suhu kipas nyala < batas aman. Kelembapan mati harus lebih rendah dari kelembapan nyala.'));
+    el('div', { class: 'wifi-help' }, 'Urutan aman: suhu kipas mati < suhu kipas nyala < batas aman (maks. 70 °C). Kelembapan mati harus lebih rendah dari kelembapan nyala.'));
 
   const tecCard = el('section', { class: 'card' },
     el('div', { class: 'card-head' },
@@ -96,19 +98,59 @@ export function render(root) {
       el('div', { class: 'settings-actions' }, loadBtn, applyBtn)),
     feedback);
 
+  // ---------- kalibrasi timbangan ----------
+  const scaleValue = el('div', { class: 'scale-value' }, '—');
+  const scalePill = el('span', { class: 'pill', 'data-tone': 'neutral' }, icon('dot'), 'Menunggu');
+  const calMsg = el('div', { class: 'cmd-feedback' }, 'Letakkan alas/tatakan kosong di atas timbangan.');
+  const gramInput = el('input', {
+    id: 'cal-gram', type: 'number', inputmode: 'numeric', min: 50, step: 1, value: 1000,
+    'aria-label': 'Berat beban acuan dalam gram',
+  });
+  const tareBtn = el('button', { class: 'btn primary', type: 'button', onclick: doTare },
+    icon('scale'), 'Nol-kan sekarang');
+  const calBtn = el('button', { class: 'btn', type: 'button', onclick: doCalibrate },
+    icon('target'), 'Kalibrasi');
+  const scaleNote = el('div', { class: 'wifi-help' },
+    'Nol-kan menghapus berat alas/tatakan yang terpasang. Kalibrasi beban acuan hanya perlu bila angka timbangan masih jauh dari berat sebenarnya.');
+
+  const calibrationCard = el('section', { class: 'card span-2' },
+    el('div', { class: 'card-head' },
+      el('div', { class: 'activity-dot', 'data-tone': 'accent' }, icon('scale')),
+      el('h2', {}, 'Kalibrasi timbangan'),
+      scalePill),
+    el('div', { class: 'scale-panel' },
+      el('div', { class: 'scale-reading' },
+        scaleValue,
+        el('div', { class: 'scale-unit' }, 'kg')),
+      el('div', { class: 'scale-steps' },
+        el('div', { class: 'scale-step' },
+          el('span', { class: 'n' }, '1'),
+          el('div', { class: 'body' },
+            el('div', { class: 'title' }, 'Alas/tatakan sudah terpasang'),
+            el('div', { class: 'sub' }, 'Kosongkan rak, biarkan alas tetap di tempat, lalu nol-kan.'),
+            tareBtn)),
+        el('div', { class: 'scale-step' },
+          el('span', { class: 'n' }, '2'),
+          el('div', { class: 'body' },
+            el('div', { class: 'title' }, 'Opsional: beban acuan'),
+            el('div', { class: 'sub' }, 'Pakai benda yang beratnya pasti, mis. 1 kg gula.'),
+            el('div', { class: 'gram-row' }, gramInput, el('span', { class: 'gram-unit' }, 'gram'), calBtn))))),
+    calMsg,
+    scaleNote);
+
   // ---------- info perangkat ----------
   const devicePill = el('span', { class: 'pill', 'data-tone': 'neutral' }, icon('dot'), 'Menunggu');
   const info = {};
   const kv = el('dl', { class: 'kv' });
   for (const [key, label] of [
-    ['device', 'ID perangkat'], ['fw', 'Firmware'], ['ssid', 'WiFi'], ['ip', 'Alamat IP'],
-    ['rssi', 'Sinyal'], ['uptime', 'Uptime'], ['version', 'Versi konfigurasi'],
-    ['broker', 'Broker MQTT'], ['last', 'Data terakhir'],
+    ['device', 'ID perangkat'], ['fw', 'Firmware'], ['scale', 'Timbangan'],
+    ['weight', 'Bacaan timbangan'], ['rssi', 'Sinyal'], ['version', 'Versi konfigurasi'],
+    ['platform', 'Platform'], ['last', 'Data terakhir'],
   ]) {
     info[key] = el('dd', {}, '—');
     kv.append(el('dt', {}, label), info[key]);
   }
-  info.broker.textContent = MQTT_URL.replace(/^wss?:\/\//, '');
+  info.platform.textContent = TB_URL.replace(/^https?:\/\//, '');
 
   const deviceCard = el('section', { class: 'card' },
     el('div', { class: 'card-head' },
@@ -116,6 +158,23 @@ export function render(root) {
       el('h2', {}, 'Perangkat'),
       devicePill),
     kv);
+
+  // ---------- akun ----------
+  const user = currentUser();
+  const accountCard = el('section', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('div', { class: 'activity-dot', 'data-tone': 'neutral' }, icon('cpu')),
+      el('h2', {}, 'Akun')),
+    el('div', { class: 'account-row' },
+      el('div', {},
+        el('div', { class: 'title' }, user?.name || 'Akun ThingsBoard'),
+        el('div', { class: 'sub' }, user?.email || 'Masuk untuk memuat data alat')),
+      el('button', {
+        class: 'btn small danger', type: 'button',
+        onclick: async () => {
+          if (await confirmDialog('Keluar dari panel? Data alat berhenti dimuat sampai masuk lagi.', { ok: 'Keluar', danger: true })) logout();
+        },
+      }, icon('unlink'), 'Keluar')));
 
   // ---------- tampilan / tema ----------
   const themeGrid = el('div', { class: 'theme-grid' });
@@ -156,19 +215,19 @@ export function render(root) {
         '1. Sambungkan ponsel/laptop ke ', el('code', {}, 'BIO-CURE-Setup'),
         ' dengan sandi ', el('code', {}, 'biocure-setup'), '.'),
       el('p', {}, '2. Buka ', el('code', {}, 'http://192.168.4.1'), ' lalu pilih WiFi rumah dan masukkan sandi.'),
-      el('p', {}, '3. Setelah tersambung, alat akan muncul di panel ini lewat MQTT.'),
+      el('p', {}, '3. Setelah tersambung, alat akan muncul di panel ini lewat ThingsBoard.'),
       el('p', { style: 'margin-top:8px;color:var(--ink-3)' }, 'Panel ini tidak mengubah WiFi dari jarak jauh; pengaturan WiFi tetap dilakukan lewat hotspot alat.')));
 
   const aboutCard = el('section', { class: 'card span-2' },
     el('div', { class: 'card-head' },
-      el('div', { class: 'activity-dot', 'data-tone': 'warn' }, icon('flask')),
-      el('h2', {}, 'Catatan tahap lokal')),
+      el('div', { class: 'activity-dot', 'data-tone': 'warn' }, icon('flame')),
+      el('h2', {}, 'Integrasi BIO-CURE v2')),
     el('p', { class: 'lead' },
-      'Batch dan riwayat belum disimpan ke Supabase. Setelah alur kontrol dan ack alat disetujui, ',
-      'transport MQTT dan penyimpanan akan diarahkan ke perangkat serta Supabase yang sebenarnya.'));
+      'Panel ini memakai perangkat, telemetri, atribut, dan RPC dari ThingsBoard yang sama dengan firmware BIO-CURE V2.1. ',
+      'Kalibrasi dan tare dikirim langsung ke ESP32; hasilnya dikonfirmasi lewat balasan RPC dan atribut alat.'));
 
   const grid = el('div', { class: 'settings-grid' },
-    fanCard, tecCard, actions, deviceCard, themeCard, wifiCard, aboutCard);
+    fanCard, tecCard, actions, calibrationCard, deviceCard, accountCard, themeCard, wifiCard, aboutCard);
   root.append(intro, grid);
 
   // ---------- form helpers ----------
@@ -218,10 +277,11 @@ export function render(root) {
     if (!(fan.humidityOn >= 0 && fan.humidityOn <= 100 && fan.humidityOff >= 0 && fan.humidityOff <= 100)) return 'Kelembapan harus 0–100%.';
     if (!(fan.humidityOff < fan.humidityOn)) return 'Kelembapan mati harus lebih kecil dari kelembapan nyala.';
     if (!(fan.tempOff < fan.tempOn && fan.tempOn < fan.tempSafe)) return 'Urutan suhu kipas: mati < nyala < batas aman.';
+    if (!(fan.tempSafe <= 70)) return 'Batas aman maksimal 70 °C (batas keras firmware).';
     if (!(fan.humidityMinTemp >= 0 && fan.humidityMinTemp < fan.tempOn)) return 'Suhu minimum buang lembap harus di bawah suhu buang panas.';
     if (!(tec.power >= 0 && tec.power <= 100)) return 'Daya TEC harus 0–100%.';
     if (!(tec.tempOn < tec.tempOff)) return 'Suhu TEC nyala harus lebih kecil dari suhu mati.';
-    if (!(tec.tempOff <= Math.min(fan.tempSafe, 70))) return 'Suhu TEC mati melewati batas aman.';
+    if (!(tec.tempOff <= 70)) return 'Suhu TEC mati maksimal 70 °C (batas keras firmware).';
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(tec.nightStart) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(tec.nightEnd)) return 'Jam malam harus berformat HH:MM.';
     return null;
   }
@@ -257,10 +317,15 @@ export function render(root) {
     setEnabled(false);
     setFeedback('warn', 'Mengirim pengaturan dan menunggu balasan alat…', true);
 
-    runCommand('setConfig', cfg, { timeout: 4200, success: 'Pengaturan diterapkan alat' })
+    setConfig(cfg)
       .then((ack) => {
         dirty = false;
-        setFeedback('good', `Dikonfirmasi alat · ${fmtLatency(ack.latencyMs)} · versi ${ack.applied?.configVersion ?? '—'}`);
+        const version = ack.applied?.appliedConfigVersion ?? ack.applied?.configVersion ?? '—';
+        setFeedback(ack.confirmed ? 'good' : 'warn',
+          ack.confirmed
+            ? `Dikonfirmasi alat · ${fmtLatency(ack.latencyMs)} · versi ${version}`
+            : 'Tersimpan di ThingsBoard, menunggu konfirmasi alat.');
+        fill(deviceView().config, false);
       })
       .catch((e) => {
         setFeedback('danger', friendlyError(e));
@@ -271,26 +336,109 @@ export function render(root) {
       });
   }
 
-  function loadFromDevice() {
+  async function loadFromDevice() {
     if (busy) return;
     busy = true;
     setEnabled(false);
-    setFeedback('warn', 'Meminta konfigurasi terbaru dari alat…', true);
+    setFeedback('warn', 'Memuat konfigurasi terbaru dari ThingsBoard…', true);
+    try {
+      await refreshMeta();
+      const cfg = deviceView().config;
+      if (!cfg?.fan || !cfg?.tec) throw new Error('Alat belum mengirim konfigurasi.');
+      fill(cfg, false);
+      setFeedback('good', 'Konfigurasi terbaru diterima dari alat.');
+    } catch (e) {
+      setFeedback('danger', friendlyError(e));
+    } finally {
+      busy = false;
+      setEnabled(deviceView().online);
+    }
+  }
 
-    runCommand('getStatus', {}, { timeout: 3000, success: 'Konfigurasi dimuat dari alat' })
-      .then((ack) => {
-        const cfg = ack.applied?.config;
-        if (!cfg) throw new Error('Alat tidak mengirim konfigurasi.');
-        fill(cfg, false);
-        setFeedback('good', 'Konfigurasi terbaru diterima dari alat.');
-      })
-      .catch((e) => {
-        setFeedback('danger', friendlyError(e));
-      })
-      .finally(() => {
-        busy = false;
-        setEnabled(deviceView().online);
-      });
+  // ---------- aksi kalibrasi ----------
+  function calStatus(tone, text, spinner = false) {
+    calMsg.dataset.tone = tone;
+    calMsg.replaceChildren(...(spinner ? [el('span', { class: 'spinner' })] : []), el('span', {}, text));
+  }
+
+  async function doTare() {
+    if (calBusy) return;
+    const ok = await confirmDialog(
+      'Letakkan alas/tatakan kosong di atas timbangan, lalu nol-kan. Angkat semua ikan dan beban lain terlebih dahulu. Lanjutkan?',
+      { ok: 'Nol-kan' },
+    );
+    if (!ok) return;
+    calBusy = true;
+    calStatus('warn', 'Menunggu balasan alat…', true);
+    refreshCalibration(deviceView());
+    try {
+      const ack = await tare();
+      await refreshMeta();
+      calStatus('good', `Timbangan sudah nol · ${fmtLatency(ack.latencyMs)}`);
+    } catch (e) {
+      calStatus('danger', friendlyError(e));
+    } finally {
+      calBusy = false;
+      refreshCalibration(deviceView());
+    }
+  }
+
+  async function doCalibrate() {
+    if (calBusy) return;
+    const gram = Number(gramInput.value);
+    if (!(gram >= 50)) {
+      calStatus('danger', 'Berat acuan minimal 50 gram.');
+      return;
+    }
+    const ok = await confirmDialog(
+      `Letakkan beban ${gram} gram di tengah timbangan, lalu kalibrasi? Angka timbangan akan disesuaikan dengan berat ini.`,
+      { ok: 'Kalibrasi' },
+    );
+    if (!ok) return;
+    calBusy = true;
+    calStatus('warn', 'Menunggu balasan alat…', true);
+    refreshCalibration(deviceView());
+    try {
+      const ack = await calibrate(gram);
+      await refreshMeta();
+      calStatus('good', `Kalibrasi ${gram} g tersimpan · ${fmtLatency(ack.latencyMs)}`);
+    } catch (e) {
+      calStatus('danger', friendlyError(e));
+    } finally {
+      calBusy = false;
+      refreshCalibration(deviceView());
+    }
+  }
+
+  function refreshCalibration(v) {
+    scaleValue.textContent = v.online && v.weight != null ? fmtKg(v.weight, 3).replace(' kg', '') : '—';
+    const state = v.hardwareStatus === 'HX711_ERROR' ? 'error'
+      : !v.online ? 'offline'
+        : v.scaleCalibrated === false ? 'uncal'
+          : v.scaleCalibrated === true ? 'ok' : 'unknown';
+    scalePill.dataset.tone = state === 'ok' ? 'good' : state === 'uncal' || state === 'error' ? 'warn' : 'neutral';
+    scalePill.replaceChildren(icon('dot'),
+      state === 'ok' ? 'Sudah dikalibrasi'
+        : state === 'uncal' ? 'Belum dikalibrasi'
+          : state === 'error' ? 'HX711 error'
+            : state === 'offline' ? 'Offline' : 'Status belum diketahui');
+
+    const blocked = Boolean(v.batch);
+    tareBtn.disabled = !v.online || blocked || calBusy;
+    calBtn.disabled = !v.online || blocked || calBusy;
+    gramInput.disabled = !v.online || blocked || calBusy;
+
+    if (!calBusy && !calMsg.textContent) {
+      calStatus(v.online ? 'neutral' : 'danger',
+        v.online ? 'Letakkan alas/tatakan kosong di atas timbangan.' : 'Alat sedang offline.');
+    }
+    if (blocked) {
+      scaleNote.textContent = `Tidak bisa menol-kan atau mengkalibrasi saat ${v.batch.product} sedang dikeringkan.`;
+    } else if (v.hardwareStatus === 'HX711_ERROR') {
+      scaleNote.textContent = 'HX711 tidak terbaca. Periksa kabel dan sambungan load cell, lalu nyalakan ulang alat.';
+    } else {
+      scaleNote.textContent = 'Nol-kan menghapus berat alas/tatakan yang terpasang. Kalibrasi beban acuan hanya perlu bila angka timbangan masih jauh dari berat sebenarnya.';
+    }
   }
 
   // ---------- render ----------
@@ -308,21 +456,24 @@ export function render(root) {
     devicePill.replaceChildren(icon('dot'), st.label);
     info.device.textContent = v.id ?? '—';
     info.fw.textContent = v.fw ?? '—';
-    info.ssid.textContent = v.ssid ?? '—';
-    info.ip.textContent = v.ip ?? '—';
+    info.scale.textContent = v.scaleCalibrated === true ? 'Sudah dikalibrasi'
+      : v.scaleCalibrated === false ? 'Belum dikalibrasi'
+        : v.hardwareStatus === 'HX711_ERROR' ? 'HX711 tidak terbaca' : '—';
+    info.weight.textContent = v.online && v.weight != null ? fmtKg(v.weight, 3) : '—';
     info.rssi.textContent = v.rssi == null ? '—' : `${v.rssi} dBm`;
-    info.uptime.textContent = v.uptime != null ? fmtDuration(v.uptime / 3600) : '—';
     info.version.textContent = v.configVersion == null ? '—' : String(v.configVersion);
     info.last.textContent = v.lastTelemetryAt ? fmtAgo(v.lastTelemetryAt) : '—';
 
+    refreshCalibration(v);
+
     if (!v.hasConfig) {
       setEnabled(false);
-      if (!busy) setFeedback('neutral', 'Menunggu konfigurasi dari alat…');
+      if (!busy) setFeedback('neutral', v.online ? 'Menunggu konfigurasi dari alat…' : 'Menunggu alat terhubung…');
       return;
     }
 
     if (!dirty) {
-      const version = v.config.version ?? null;
+      const version = v.config?.version ?? null;
       if (version !== lastVersion) {
         lastVersion = version;
         fill(v.config, false);

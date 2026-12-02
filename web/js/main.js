@@ -1,10 +1,12 @@
 // web/js/main.js — shell, navigasi, status koneksi, dan pemuatan halaman.
 import { el, toast } from './ui.js';
 import { icon } from './icons.js';
-import { initStore, onChange, statusInfo, store, deviceView } from './store.js';
+import { initStore, onChange, statusInfo, stopStore, store, deviceView } from './store.js';
+import { isLoggedIn, onAuthChange } from './tb.js';
 import { fmtAgo } from './format.js';
 import { openNotifications } from './notifications.js';
 import { openDevices } from './devices.js';
+import { renderLogin } from './login.js';
 import { IS_LOCAL } from './config.js';
 import * as beranda from './pages/beranda.js';
 import * as kontrol from './pages/kontrol.js';
@@ -34,6 +36,7 @@ const railMeta = document.getElementById('rail-meta');
 const railBadge = document.getElementById('rail-badge');
 const notifBtn = document.getElementById('notif-btn');
 const notifCount = document.getElementById('notif-count');
+const authGate = document.getElementById('auth-gate');
 
 let cleanup = null;
 let currentId = null;
@@ -51,6 +54,7 @@ function buildNav() {
 }
 
 function route() {
+  if (!isLoggedIn()) return;
   const raw = location.hash.replace(/^#\/?/, '').split('?')[0];
   const item = NAV.find((n) => n.id === raw) ?? NAV[0];
   if (currentId === item.id) return;
@@ -89,15 +93,15 @@ function updateBanner(v, st) {
   if (store.transport.state === 'offline') {
     tone = 'danger';
     title = 'Tidak terhubung';
-    detail = st.detail || 'Broker MQTT tidak terjangkau.';
-  } else if (store.transport.state === 'connecting') {
+    detail = st.detail || 'ThingsBoard tidak terjangkau.';
+  } else if (store.transport.state === 'connecting' || store.transport.state === 'starting') {
     tone = 'warn';
     title = 'Menyambung';
-    detail = 'Menghubungkan ke broker MQTT…';
+    detail = 'Menghubungkan ke ThingsBoard…';
   } else if (!store.activeId) {
     tone = 'neutral';
     title = 'Belum ada alat';
-    detail = 'Alat muncul otomatis setelah mengirim data ke broker.';
+    detail = 'Tidak ada perangkat BIO-CURE di akun ThingsBoard ini.';
   } else if (!v.online) {
     tone = 'warn';
     title = `${v.name} offline`;
@@ -131,13 +135,29 @@ function updateChrome() {
     ? `Data ${fmtAgo(v.lastTelemetryAt)}${v.rssi == null ? '' : ` · ${v.rssi} dBm`}`
     : st.detail;
 
-  railBadge.textContent = IS_LOCAL ? 'Lab lokal · MQTT' : 'MQTT';
+  railBadge.textContent = IS_LOCAL ? 'Lokal · ThingsBoard' : 'ThingsBoard Cloud';
 
   const unread = store.unread;
   notifCount.hidden = unread <= 0;
   notifCount.textContent = unread > 99 ? '99+' : String(unread);
 
   updateBanner(v, st);
+}
+
+// ---------- login / logout ----------
+function hideLogin() {
+  document.body.dataset.auth = 'in';
+  authGate.hidden = true;
+  authGate.replaceChildren();
+}
+
+function showLogin() {
+  document.body.dataset.auth = 'out';
+  authGate.hidden = false;
+  authGate.replaceChildren();
+  // Setelah login, listener onAuthChange di bawah yang memuat data & merutekan.
+  renderLogin(authGate, async () => { hideLogin(); });
+  authGate.querySelector('input')?.focus();
 }
 
 // ---------- boot ----------
@@ -150,9 +170,34 @@ notifBtn.addEventListener('click', openNotifications);
 onChange(updateChrome);
 window.addEventListener('hashchange', route);
 
-initStore();
-route();
-updateChrome();
+onAuthChange((logged) => {
+  if (logged) {
+    hideLogin();
+    initStore().then(() => {
+      currentId = null;
+      route();
+      updateChrome();
+    });
+  } else {
+    cleanup?.();
+    cleanup = null;
+    currentId = null;
+    stopStore();
+    showLogin();
+  }
+});
+
+if (isLoggedIn()) {
+  hideLogin();
+  initStore().then(() => {
+    route();
+    updateChrome();
+  });
+  route();
+  updateChrome();
+} else {
+  showLogin();
+}
 
 // toast kecil saat perangkat pertama kali terdeteksi (sekali per sesi).
 let greeted = false;
