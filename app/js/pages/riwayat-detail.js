@@ -5,7 +5,7 @@ import { store, refreshMeta, toKg } from '../store.js';
 import { el, toast, confirmDialog, formDialog, downloadCsv } from '../ui.js';
 import { icon } from '../icons.js';
 import { moistureNow } from '../drying.js';
-import { fmtKg, fmtNum, fmtPct, fmtDayClock, fmtDuration } from '../format.js';
+import { fmtKg, fmtNum, fmtDayClock, fmtDuration } from '../format.js';
 import { timeChart, setSeries, setRange, COLORS } from '../charts.js';
 import { stageOf } from '../condition.js';
 
@@ -66,7 +66,6 @@ export async function renderBatchDetail(root, { id }) {
       el('span', { class: 'badge', 'data-tone': tone }, label)),
     el('div', { class: 'facts' },
       fact('Lama', fmtDuration(hours), null),
-      fact('Kadar air akhir', kaEnd != null ? `±${fmtPct(Math.round(kaEnd))}` : '—', `target ${fmtPct(+b.ka_target)}`),
       fact('Berat', wEnd != null ? fmtKg(wEnd) : '—', `awal ${fmtKg(+b.w0)}`),
       fact('Susut', wEnd != null ? `${fmtNum((1 - wEnd / b.w0) * 100, 0)}%` : '—', `target ${fmtKg(+b.w_target)}`)));
 

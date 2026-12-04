@@ -4,8 +4,8 @@ import { tb } from '../tb.js';
 import { toKg } from '../store.js';
 import { el, toast } from '../ui.js';
 import { icon, art } from '../icons.js';
-import { median, moistureNow } from '../drying.js';
-import { fmtKg, fmtPct, fmtDate, fmtDuration } from '../format.js';
+import { median } from '../drying.js';
+import { fmtKg, fmtDate, fmtDuration } from '../format.js';
 
 export async function renderHistory(root) {
   const card = el('section', { class: 'card menu' }, el('p', { class: 'menu-block meta' }, 'Memuat riwayat…'));
@@ -42,7 +42,6 @@ export async function renderHistory(root) {
     const wEnd = ws.length ? median(ws) : null;
     const start = Date.parse(b.started_at);
     const end = b.ended_at ? Date.parse(b.ended_at) : Date.now();
-    const ka = wEnd != null ? moistureNow(+b.w0, +b.ka_awal, wEnd) : null;
     const [tone, ic, result] = b.status === 'running' ? ['accent', 'play', 'Sedang dikeringkan']
       : b.reached_at ? ['good', 'checkCircle', 'Kering']
       : b.status === 'cancelled' ? ['neutral', 'stop', 'Dibatalkan'] : ['warn', 'flag', 'Selesai sebelum target'];
@@ -51,7 +50,7 @@ export async function renderHistory(root) {
       el('div', { class: 'body' },
         el('p', { class: 'title' }, b.product_name),
         el('p', { class: 'sub' }, `${fmtDate(start)} · ${fmtDuration((end - start) / 3600e3)} · ${result}`),
-        wEnd != null ? el('p', { class: 'sub' }, `${fmtKg(+b.w0)} → ${fmtKg(wEnd)}${ka != null ? ` · kadar air ${fmtPct(Math.round(ka))}` : ''}`) : null),
+        wEnd != null ? el('p', { class: 'sub' }, `${fmtKg(+b.w0)} → ${fmtKg(wEnd)}`) : null),
       icon('chevron'));
   }));
 }

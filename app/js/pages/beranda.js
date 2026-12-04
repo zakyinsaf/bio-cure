@@ -4,7 +4,7 @@ import { batches as batchData } from '../data.js';
 import { el, toast, actionSheet } from '../ui.js';
 import { icon, art } from '../icons.js';
 import { assessBatch, median } from '../drying.js';
-import { fmtKg, fmtPct, fmtDuration, fmtDayClock, fmtAgo, fmtNum } from '../format.js';
+import { fmtKg, fmtDuration, fmtDayClock, fmtAgo, fmtNum } from '../format.js';
 import { STATUS_META, tecReasonText } from '../reasons.js';
 import { stageOf, conditionText, tempLevel, rhLevel, thresholdsOf } from '../condition.js';
 
@@ -129,7 +129,7 @@ function runningCard() {
   const lead = el('p', { class: 'lead' });
   const etaText = el('span');
   const eta = el('p', { class: 'eta-line' }, icon('clock'), etaText);
-  const ka = fact('Kadar air'), w = fact('Berat ikan');
+  const w = fact('Berat ikan');
   const tipText = el('span');
   const tipLink = el('a', { href: '#/kalibrasi', hidden: true }, ' Kalibrasi sekarang');
   const tip = el('div', { class: 'tip', hidden: true }, icon('bulb'), el('span', {}, tipText, tipLink));
@@ -140,7 +140,7 @@ function runningCard() {
     ring.node, pill,
     el('div', { class: 'stack-tight' }, title, lead),
     eta,
-    el('div', { class: 'facts' }, ka.node, w.node),
+    el('div', { class: 'facts' }, w.node),
     tip,
     el('div', { class: 'row center wrap' }, detailBtn, endBtn));
   endBtn.addEventListener('click', () => endBatch(store.batch));
@@ -195,7 +195,6 @@ function runningCard() {
       etaText.textContent = noWeight ? 'Perkiraan kering belum ada' : 'Perkiraan muncul saat ikan mengering';
     }
 
-    ka.set(noWeight ? '—' : fmtPct(Math.round(kaNow)), `${noWeight ? 'awal ' + fmtPct(+b.ka_awal) : stage?.label ?? ''} · target ${fmtPct(+b.ka_target)}`);
     w.set(a.wNow != null ? fmtKg(a.wNow) : '—', `awal ${fmtKg(+b.w0)} · target ${fmtKg(+b.w_target)}`);
 
     const tipMsg = noWeight

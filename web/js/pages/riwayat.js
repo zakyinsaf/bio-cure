@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { deviceView, onChange, loadBatchHistory } from '../store.js';
 import { lineChart } from '../chart.js';
 import { emptyState } from '../components.js';
-import { fmtClock, fmtDate, fmtDuration, fmtFullDate, fmtKg, fmtNum } from '../format.js';
+import { fmtDate, fmtDuration, fmtFullDate, fmtKg } from '../format.js';
 
 export const title = 'Riwayat';
 export const eyebrow = 'Batch & grafik';
@@ -121,12 +121,11 @@ export function render(root) {
       el('div', { class: 'grow' }, titleEl, subEl),
       el('div', { class: 'row wrap' }, pill));
 
-    const f0 = el('div', { class: 'v' }, '—');
-    const f1 = el('div', { class: 'v' }, '—');
-    const f2 = el('div', { class: 'v' }, '—');
-    const f3 = el('div', { class: 'v' }, '—');
+    const initialWeight = el('div', { class: 'v' }, '—');
+    const targetWeight = el('div', { class: 'v' }, '—');
+    const duration = el('div', { class: 'v' }, '—');
     const facts = el('div', { class: 'detail-facts' },
-      fact('Berat awal', f0), fact('Target kering', f1), fact('Kadar air', f2), fact('Durasi', f3));
+      fact('Berat awal', initialWeight), fact('Target kering', targetWeight), fact('Durasi', duration));
 
     const chartBox = el('div', { class: 'chart-box' });
     const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Pilih data grafik' });
@@ -162,7 +161,7 @@ export function render(root) {
     detail.replaceChildren(node);
     detailKey = String(entry.id);
 
-    return { titleEl, subEl, pill, f0, f1, f2, f3, chartBox, metricButtons, entryKey: String(entry.id) };
+    return { titleEl, subEl, pill, initialWeight, targetWeight, duration, chartBox, metricButtons, entryKey: String(entry.id) };
   }
 
   function updateChart(entry, v) {
@@ -224,11 +223,9 @@ export function render(root) {
     refs.pill.dataset.tone = entry.status === 'running' && !done ? 'accent' : meta.tone;
     refs.pill.replaceChildren(icon(done ? 'checkCircle' : meta.icon), done ? 'Target tercapai' : meta.label);
 
-    refs.f0.textContent = entry.w0 != null ? fmtKg(entry.w0, 2) : '—';
-    refs.f1.textContent = entry.targetWeight != null ? fmtKg(entry.targetWeight, 2) : '—';
-    refs.f2.textContent = entry.kaAwal != null && entry.kaTarget != null
-      ? `${fmtNum(entry.kaAwal, 0)}% → ${fmtNum(entry.kaTarget, 0)}%` : '—';
-    refs.f3.textContent = duration == null ? '—' : fmtDuration(duration);
+    refs.initialWeight.textContent = entry.w0 != null ? fmtKg(entry.w0, 2) : '—';
+    refs.targetWeight.textContent = entry.targetWeight != null ? fmtKg(entry.targetWeight, 2) : '—';
+    refs.duration.textContent = duration == null ? '—' : fmtDuration(duration);
 
     for (const [k, b] of Object.entries(refs.metricButtons)) b.setAttribute('aria-pressed', String(k === metric));
     updateChart(entry, v);

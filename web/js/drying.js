@@ -1,11 +1,5 @@
-// web/js/drying.js — hitungan kadar air, target, dan perkiraan selesai.
+// web/js/drying.js — hitungan berat target, kemajuan, dan perkiraan selesai.
 export const targetWeight = (w0, kaAwal, kaTarget) => (w0 * (1 - kaAwal / 100)) / (1 - kaTarget / 100);
-
-export function moistureNow(w0, kaAwal, w) {
-  if (!(w0 > 0) || !Number.isFinite(w)) return null;
-  const dry = w0 * (1 - kaAwal / 100);
-  return w > dry ? (1 - dry / w) * 100 : 0;
-}
 
 export function median(values) {
   const s = [...values].filter((v) => Number.isFinite(v)).sort((a, b) => a - b);

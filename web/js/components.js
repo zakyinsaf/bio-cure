@@ -3,7 +3,7 @@ import { el } from './ui.js';
 import { icon } from './icons.js';
 import { fmtAgo, fmtDayClock, fmtDuration, fmtKg, fmtLatency, fmtNum, fmtPct } from './format.js';
 import { fanReasonText, tecReasonText } from './store.js';
-import { batchProgress, estimateEta, moistureNow } from './drying.js';
+import { batchProgress, estimateEta, targetWeight } from './drying.js';
 
 // ---------- aktuator kipas / TEC ----------
 export function createActuator({ kind, onSet, onPower }) {
@@ -139,7 +139,6 @@ export function createBatchCard({ onOpenControl } = {}) {
   const progress = el('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, bar);
   const pct = el('span', { class: 'mono', style: 'font-size:12px;color:var(--ink-3)' }, '0%');
   const weightV = el('div', { class: 'v' }, '—');
-  const waterV = el('div', { class: 'v' }, '—');
   const targetV = el('div', { class: 'v' }, '—');
   const eta = el('span', { class: 'mono', style: 'font-size:11.5px;color:var(--ink-3)' }, 'ETA —');
   const foot = el('div', { class: 'row between' },
@@ -155,7 +154,6 @@ export function createBatchCard({ onOpenControl } = {}) {
       progress),
     el('div', { class: 'batch-facts' },
       el('div', { class: 'batch-fact' }, weightV, el('div', { class: 's' }, 'Berat sekarang')),
-      el('div', { class: 'batch-fact' }, waterV, el('div', { class: 's' }, 'Kadar air')),
       el('div', { class: 'batch-fact' }, targetV, el('div', { class: 's' }, 'Target kering'))),
     foot);
 
@@ -192,14 +190,13 @@ export function createBatchCard({ onOpenControl } = {}) {
     active.hidden = false;
     empty.hidden = true;
 
-    const target = Number(b.targetWeight) || (b.w0 * (1 - b.kaAwal / 100)) / (1 - b.kaTarget / 100);
+    const target = Number(b.targetWeight) || targetWeight(b.w0, b.kaAwal, b.kaTarget);
     const model = { ...b, targetWeight: target };
     const p = batchProgress(model, v.weight);
-    const water = moistureNow(b.w0, b.kaAwal, v.weight);
     const etaH = estimateEta(model, v.history);
 
     name.textContent = b.product || 'Batch pengeringan';
-    sub.textContent = `Mulai ${fmtDayClock(b.startedAt)} · KA ${fmtNum(b.kaAwal, 0)}% → ${fmtNum(b.kaTarget, 0)}%`;
+    sub.textContent = `Mulai ${fmtDayClock(b.startedAt)}`;
     const done = Boolean(v.targetReached);
     pill.dataset.tone = done ? 'good' : 'accent';
     pill.replaceChildren(icon(done ? 'checkCircle' : 'dot'), done ? 'Target tercapai' : 'Berjalan');
@@ -210,7 +207,6 @@ export function createBatchCard({ onOpenControl } = {}) {
     pct.textContent = `${percent}%`;
 
     weightV.textContent = fmtKg(v.weight, 2);
-    waterV.textContent = water == null ? '—' : fmtPct(water, 1);
     targetV.textContent = fmtKg(target, 2);
     eta.textContent = done ? 'Selesai' : etaH == null ? 'ETA —' : `ETA ${fmtDuration(etaH)}`;
     foot.firstChild.textContent = done

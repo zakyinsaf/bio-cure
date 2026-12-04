@@ -1,6 +1,4 @@
 // app/js/condition.js — menerjemahkan angka sensor menjadi kondisi ikan & ruang yang mudah dipahami
-import { fmtNum } from './format.js';
-
 export const SEMI_DRY_KA = 60;   // SNI 3461:2013: produk setengah kering, kadar air maks. 60%
 
 export const COLD_C = 35;        // di bawah ini ruang dianggap terlalu dingin untuk mengeringkan
@@ -24,7 +22,6 @@ export function stageOf(ka, kaTarget) {
 
 // judul, penjelasan, dan saran untuk tiap status batch (tabel 6.3 README) dalam bahasa sehari-hari
 export function conditionText(a, batch, last, th) {
-  const target = fmtNum(+batch.ka_target, 0);
   switch (a.status) {
     case 'done': {
       // target pernah tercapai, tapi ikan bisa menyerap lembap lagi bila dibiarkan di udara lembap
@@ -32,8 +29,8 @@ export function conditionText(a, batch, last, th) {
       return {
         title: 'Ikan sudah kering!',
         body: wetAgain
-          ? `Target ≤ ${target}% sudah tercapai, tapi kadar air naik lagi ke ${fmtNum(a.kaNow, 0)}% karena udara lembap.`
-          : `Kadar air sudah mencapai target ≤ ${target}%. Ikan siap diangkat dari rak.`,
+          ? 'Berat target sudah tercapai. Ikan mulai menyerap lembap dari udara.'
+          : 'Berat target sudah tercapai. Ikan siap diangkat dari rak.',
         tip: wetAgain
           ? 'Segera angkat ikan supaya tidak makin lembap, lalu tekan "Selesai, angkat ikan".'
           : 'Setelah ikan diangkat, tekan "Selesai, angkat ikan" supaya alat siap untuk batch berikutnya.',
